@@ -530,8 +530,10 @@ class Speaker {
         const simpleExponent = !this.isCompound(exp) && !(exp.type === 'op' && exp.op === '/' && this.isCompound(exp.args[0]));
         if (simpleExponent) {
             const spoken = this.speak(exp);
-            // "to the the quantity negative 2, squared": an exponent that opens a quantity takes "to the power of"
-            const opens = spoken[0] && spoken[0].text.startsWith(w.quantity);
+            // "to the the quantity negative 2, squared", "e to the the natural log of 5": an exponent that opens a
+            // quantity, or starts with the word "to the" ends on, takes "to the power of"
+            const first = spoken[0] ? spoken[0].text.split(' ')[0] : '';
+            const opens = spoken[0] && (spoken[0].text.startsWith(w.quantity) || first === w.toThe.split(' ').pop());
             return [...spokenBase, me(opens ? w.toThePowerOf : w.toThe), ...spoken];
         }
         if (this.audio) return [...spokenBase, me(w.toThePowerOf), me(w.quantity), ...this.speak(exp), ...this.closer(exp, 'endExponent')];

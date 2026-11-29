@@ -809,3 +809,136 @@ table('cas: a derivative is canceled or multiplied out when that is shorter, nev
   ['x^2 sin(3x)', '3x^2·cos(3x) + 2x·sin(3x)'],
   ['x^2 e^(-x)', '-x^2·e^(-x) + 2x·e^(-x)'],
 ]);
+
+// More of what a board needs (0.3.3): every row operation of a system, the identity a trig step used, each shorter
+// form simplify took, and one-sided limits through an absolute value.
+suite('cas: systems a row at a time, named identities, sides of a limit', () => {
+  const chain = (steps) => steps.every((s, i) => i === 0 || s.from === steps[i - 1].to);
+
+  test('a system: one step for each thing done to an equation', () => {
+    const r = cas.solveSystem(['x + y = 3', 'x - y = 1']);
+    deepEqual(r.steps.map((s) => s.id), ['system.subtract', 'system.scale', 'system.subtract']);
+    deepEqual(r.steps.map((s) => s.to), ['x y + 3 = -2 y * -2 = &', 'x y + 3 = y 1 = &', 'x 2 = y 1 = &']);
+    equal(r.steps[0].explanation, 'Subtract the first equation from the second one: x goes from it.');
+    equal(r.steps[1].explanation, 'Divide the second equation by -2, so that y stands alone in front.');
+    assert(chain(r.steps));
+    equal(r.text, 'x = 2, y = 1');
+  });
+  test('a multiple is named, added when its sign is minus, and equations change places when they must', () => {
+    const multiple = cas.solveSystem(['2x + 3y = 7', 'x - y = 1']);
+    equal(multiple.steps.at(-1).explanation, 'Subtract 3/2 times the second equation from the first one: y goes from it.');
+    assert(chain(multiple.steps));
+    const added = cas.solveSystem(['x + y = 3', '-x + y = 1']);
+    equal(added.steps[0].id, 'system.add');
+    equal(added.steps[0].explanation, 'Add the first equation to the second one: x goes from it.');
+    const swapped = cas.solveSystem(['y = 2', 'x + y = 3'], ['x', 'y']);
+    equal(swapped.steps[0].id, 'system.swap');
+    equal(swapped.steps[0].to, 'x y + 3 = y 2 = &');
+    equal(swapped.text, 'x = 1, y = 2');
+    const three = cas.solveSystem(['2x + 3y = 7', 'x - y = 1', 'x + z = 5']);
+    equal(three.text, 'x = 2, y = 1, z = 3');
+    assert(chain(three.steps) && three.steps.every((s) => s.from !== s.to && s.explanation));
+  });
+  test('a system with no solution, or many, still shows its working', () => {
+    equal(cas.solveSystem(['x + y = 1', 'x + y = 2']).steps.at(-1).to, 'x y + 1 = 0 1 = &');
+    assert(cas.solveSystem(['x + y = 1', '2x + 2y = 2']).steps.length > 0);
+  });
+  test('the trig step says which identity did the work', () => {
+    const why = (x) => cas.simplify(x).steps.filter((s) => s.id === 'simplify.trig').map((s) => s.explanation);
+    deepEqual(why('tan(x) cos(x)'), ['Write tan, sec, csc and cot with sin and cos, and cancel.']);
+    deepEqual(why('sec(x)^2 - tan(x)^2'), ['Write it with sin and cos, and use sin² + cos² = 1.']);
+    assert(why('sin(2x)/(2 sin(x))')[0].startsWith('Write the double angles out'));
+    assert(why('2 sin(x) cos(x)')[0].startsWith('Read the double-angle formulas backward'));
+  });
+  test('a rule file can still word the trig step in one go, or each identity by itself', () => {
+    const one = createCAS({ read: (t) => mz(t), rules: [{ messages: { 'simplify.trig.pythagorean': 'Pythagoras.' } }] });
+    equal(one.simplify('sec(x)^2 - tan(x)^2').steps.at(-1).explanation, 'Pythagoras.');
+    equal(one.simplify('tan(x) cos(x)').steps.at(-1).explanation, 'Write tan, sec, csc and cot with sin and cos, and cancel.');
+    const all = createCAS({ read: (t) => mz(t), rules: [{ messages: { 'simplify.trig': 'An identity.' } }] });
+    equal(all.simplify('sec(x)^2 - tan(x)^2').steps.at(-1).explanation, 'An identity.');
+    equal(all.simplify('tan(x) cos(x)').steps.at(-1).explanation, 'An identity.');
+  });
+  test('simplify shows each shorter form it took: multiplied out, then factored', () => {
+    const r = cas.simplify('2x^2 + 2x(2x + 3)');
+    deepEqual(r.steps.map((s) => s.id), ['simplify.expand', 'simplify.factor']);
+    deepEqual(r.steps.map((s) => s.to), ['6 x 2 ^ * 6 x * +', '6 x * x 1 + *']);
+    assert(chain(r.steps));
+    for (const x of ['sin(x)^4 - cos(x)^4', '(x^2 - 1)/(x - 1) + 3', 'x^2(2x + 3) - x^2', 'sin(x)/(1 + cos(x)) + (1 + cos(x))/sin(x)']) {
+      const steps = cas.simplify(x).steps;
+      assert(chain(steps), `${x}: ${steps.map((s) => `${s.from} → ${s.to}`).join(' | ')}`);
+      if (steps.length) equal(steps.at(-1).to, cas.simplify(x).result.s, x);
+    }
+  });
+  test('from one side, an absolute value is opened by the sign inside: |x|/x', () => {
+    const left = cas.limit('|x|/x', 'x', 0, { side: 'left' });
+    equal(left.text, '-1');
+    equal(left.steps[0].id, 'limit.abs');
+    equal(left.steps[0].explanation, 'x is negative on this side, so |x| is -x.');
+    equal(cas.limit('|x|/x', 'x', 0, { side: 'right' }).text, '1');
+    equal(cas.limit('\\lim_{x \\to 2^-} \\frac{|x - 2|}{x - 2}').text, '-1');
+    equal(cas.limit('|x|/x', 'x', '-\\infty').text, '-1');
+    equal(cas.limit('|x|', 'x', 0).text, '0');                      // two-sided, and continuous: as before
+    equal(cas.limit('x |x - 3|', 'x', 1, { side: 'left' }).text, '2');
+  });
+  test('a limit that does not exist says what each side does', () => {
+    const jump = cas.limit('|x|/x', 'x', 0);
+    equal(jump.exists, false);
+    deepEqual([jump.left.s, jump.right.s], ['-1', '1']);
+    const pole = cas.limit('1/x', 'x', 0);
+    deepEqual([pole.left.s, pole.right.s], ['-∞', '∞']);
+    const root = cas.limit('sqrt(x)', 'x', 0);
+    deepEqual([root.left, root.right.s], [null, '0']);
+    const swing = cas.limit('sin(1/x)', 'x', 0);
+    deepEqual([swing.left, swing.right], [null, null]);
+    equal('left' in cas.limit('sin(x)', 'x', '\\infty'), false);   // no sides out at ∞
+  });
+});
+
+suite('cas: the steps of solve and limit are a chain over the whole line', () => {
+  const chain = (steps) => steps.every((s, i) => i === 0 || s.from === steps[i - 1].to);
+
+  test('each branch of "… or …" is worked in the line, and the last line is the answer', () => {
+    const r = cas.solve('x^2 - 5x + 6 = 0', 'x');
+    deepEqual(r.steps.map((s) => s.to), ['x 2 - x 3 - * 0 =', 'x 2 - 0 = x 3 - 0 = |', 'x 2 = x 3 - 0 = |', 'x 2 = x 3 = |']);
+    equal(r.steps[0].from, 'x 2 ^ 5 x * - 6 + 0 =');
+    deepEqual(r.steps[2].path, [0]);          // the first branch is where "move the terms" worked
+    assert(chain(r.steps));
+    equal(r.steps.at(-1).to, r.result.s);
+  });
+  test('an answer that fails its check leaves the line', () => {
+    const r = cas.solve('sqrt(x + 1) = x - 1', 'x');
+    assert(chain(r.steps), r.steps.map((s) => `${s.from} → ${s.to}`).join(' | '));
+    const reject = r.steps.find((s) => s.id === 'solve.reject');
+    equal(reject.from, 'x 0 = x 3 = |');
+    equal(reject.to, 'x 3 =');
+    equal(r.steps.at(-1).to, r.result.s);
+  });
+  test('every kind of equation the tables solve keeps the chain', () => {
+    for (const eq of ['2x + 3 = 7', '|x - 1| = 3', 'x^2 + x - 1 = 0', 'x^3 - x = 0', 'e^(2x) - 3e^x + 2 = 0', 'x/(x + 1) = 2', 'x(x - 2) = 3', '1/x = 4', 'x^4 - 5x^2 + 4 = 0', 'sqrt(x) = -1', 'x^2 = 2', 'a x + b x = c']) {
+      const r = cas.solve(eq, 'x');
+      assert(chain(r.steps), `${eq}: ${r.steps.map((s) => `${s.from} → ${s.to}`).join(' | ')}`);
+      if (r.result && r.steps.length) equal(r.steps.at(-1).to, r.result.s, eq);
+    }
+  });
+  test('a limit worked on a part is a step of the whole expression', () => {
+    const r = cas.limit('(1 + 1/x)^x', 'x', '\\infty');
+    equal(r.text, 'e');
+    assert(chain(r.steps), r.steps.map((s) => `${s.from} → ${s.to}`).join(' | '));
+    for (const f of ['sin(x)/x', '(x^2 - 1)/(x - 1)', '(e^x - 1)/x', 'x sin(1/x)']) assert(chain(cas.limit(f, 'x', f.includes('- 1)/(x') ? 1 : 0).steps), f);
+  });
+  test('a trig equation says how often its answers repeat', () => {
+    const period = (text) => { const r = cas.solve(text, 'x'); return [r.text, r.periodic, r.period && cas.format(r.period)]; };
+    deepEqual(period('cos(2x) = 0'), ['x = -π/4 or x = π/4', true, 'π']);      // not 2π: the angle is 2x
+    deepEqual(period('sin(x) = 1/2'), ['x = π/6 or x = 5π/6', true, '2π']);
+    deepEqual(period('tan(3x) = 1'), ['x = π/12', true, 'π/3']);
+    deepEqual(period('sin(x/2) = 0'), ['x = 0 or x = 2π', true, '4π']);
+    deepEqual(period('sin(x^2) = 0').slice(1), [true, null]);                    // periodic, but not evenly
+    deepEqual(period('sin(x) cos(2x) = 0').slice(1), [true, null]);              // the branches differ
+    deepEqual(period('x^2 = 4').slice(1), [false, null]);
+    deepEqual(period('sin(x) = 2'), ['no solution', false, null]);
+  });
+  test('d/dx x^x says the derivative of x is 1 once', () => {
+    const why = cas.diff('x^x', 'x').steps[0].explanation;
+    equal(why.split('The derivative of x is 1.').length - 1, 1, why);
+  });
+});

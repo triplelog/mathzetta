@@ -22,7 +22,7 @@ LaTeX · MathML · speech · JavaScript · Python · GLSL · SQL · Excel · tex
 `parseSteps(text)` returns the output of every stage, including the text
 after each cleaning phase. Start there when an input parses wrongly.
 
-## When math can be read two ways
+## Ambiguous math
 
 Some input has two reasonable readings. MathZetta always takes the same one, listed here with how to write the
 other. Every row is checked by `test/cases/ambiguity.tsv`, so this list and the parser can't drift apart. Three tools

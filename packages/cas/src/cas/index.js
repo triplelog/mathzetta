@@ -23,7 +23,7 @@
 import { parse, fromPostfix, op, sym, isOp, walk, nodeCount, replaceAt, exactNum } from '../expr.js';
 import { canon, display, normal, freeSymbols, add, neg, CasError, withComplex } from './form.js';
 import { readRuleDocs, buildRuleSet, rewrite, codedStep } from './rules.js';
-import { stepOptions, selectSteps, DETAIL } from './steps.js';
+import { stepOptions, selectSteps, asChain, DETAIL } from './steps.js';
 import { expand as expandForm, factorForm, drawFactored, cancel as cancelForm, together as togetherForm } from './poly.js';
 import { solveEquation, solveLinearSystem, solveInequality, substitute as substituteNode } from './solve.js';
 import { findLimit, readLimit, pointOf, limitNode, NoLimit } from './limit.js';
@@ -64,10 +64,16 @@ export const MESSAGES = {
   'solve.roots': '{v}^{n} = {r} has {n} solutions, spaced evenly round a circle: |{r}|^(1/{n})·(cos θ + i sin θ), with θ = (arg {r} + 2πk)/{n} for k = 0 … {last}.',
   'solve.clear-denominator': 'Multiply both sides by {den} (an answer that makes it 0 is not allowed).',
   'solve.substitute': 'Write {u} for {kernel}: this is a polynomial in {u}.',
+  'solve.back': 'Put {kernel} back for {u}.',
   'solve.reject': '{value} is not a solution: {reason}.',
   'solve.always': 'This is true for every {v}.',
   'solve.never': 'This is never true, so there is no solution.',
   'simplify.trig': 'Write it with sin and cos, use sin² + cos² = 1 and the double-angle formulas, and cancel.',
+  // the same step (id simplify.trig), worded by which identity did the work
+  'simplify.trig.sin-cos': 'Write tan, sec, csc and cot with sin and cos, and cancel.',
+  'simplify.trig.pythagorean': 'Write it with sin and cos, and use sin² + cos² = 1.',
+  'simplify.trig.expand-double': 'Write the double angles out (sin 2u = 2 sin u cos u, cos 2u = cos²u − sin²u), and cancel.',
+  'simplify.trig.double-angle': 'Read the double-angle formulas backward: 2 sin u cos u = sin 2u, cos²u − sin²u = cos 2u.',
   'limit.substitute': '{f} is continuous at {v} = {a}: put {a} in.',
   'limit.cancel': '{f} is 0/0 at {v} = {a}: cancel the common factor first.',
   'limit.lhopital': "{f} is {form} as {v} → {a}: by L'Hôpital's rule, take the limit of the top's derivative over the bottom's.",
@@ -78,11 +84,17 @@ export const MESSAGES = {
   'limit.divide-power': 'Divide the top and the bottom by {power}.',
   'limit.conjugate': '{f} is ∞ − ∞ with a root: multiply top and bottom by the conjugate.',
   'limit.exp-log': '{f} is {form}: write it as e to the power (exponent · ln base), and find the limit of the exponent.',
+  'limit.abs': '{inside} is {sign} {where}, so {abs} is {to}.',
   'limit.one-sided': 'From the left {f} goes to {left}, from the right to {right}: the limit does not exist.',
   'solve.sign-chart': 'Where each side minus the other is 0, or has no value: {points}. It keeps one sign between them, so test one {v} in each interval, and each point.',
   'solve.unsolved': 'There is no exact method here for solving for {v}; try { approximate: true }.',
   'solve.numeric': 'Found {count} solution(s) numerically.',
-  'system.eliminate': 'Use one equation to remove {v} from the others.',
+  'system.swap': 'Swap the {row} and {other} equations, so that the {row} one has {v} in it.',
+  'system.scale': 'Divide the {row} equation by {by}, so that {v} stands alone in front.',
+  'system.subtract': 'Subtract the {from} equation from the {row} one: {v} goes from it.',
+  'system.subtract-multiple': 'Subtract {k} times the {from} equation from the {row} one: {v} goes from it.',
+  'system.add': 'Add the {from} equation to the {row} one: {v} goes from it.',
+  'system.add-multiple': 'Add {k} times the {from} equation to the {row} one: {v} goes from it.',
   'integrate.cancel': 'Write the integrand as one fraction and cancel what the top and bottom share.',
   'integrate.expand': 'Multiply out, then integrate term by term.',
   'integrate.substitute': 'Let {u} = {inside}, so d{u} = {du}.',
@@ -152,8 +164,9 @@ class CAS {
   }
 
   /** A step of the CAS's own (not a rule's), worded by MESSAGES. */
-  step(id, name, tags, from, to, values = {}) {
-    return codedStep(id, name, tags, from, to, this.messages[id] ?? '', values, this.format);
+  /** A coded step. `wording`: another message's key, when one step has several wordings (simplify.trig.pythagorean). */
+  step(id, name, tags, from, to, values = {}, wording = id) {
+    return codedStep(id, name, tags, from, to, this.messages[wording] ?? this.messages[id] ?? '', values, this.format);
   }
 
   result(node, raw, options, extra = {}) {
@@ -199,7 +212,6 @@ class CAS {
     const base = rewrite(start, this.set.view('simplify'), { format: this.format });
     raw.push(...base.steps);
     let best = base.node;
-    let extra = null;
     // other shapes, kept only when shorter: canceled, multiplied out, factored
     const x = canon(best);
     const tries = [];
@@ -213,17 +225,17 @@ class CAS {
     // the trig identities: in sin and cos, sin² + cos² = 1, the double angles, canceled (src/cas/trig.js)
     // a trig function of an inverse one (sin(2 arcsin x)) written out is preferred, even when a little longer
     const nested = (n) => walk(n, 'pre').some(({ node: m }) => isOp(m) && TRIG_NAMES.has(m.op) && walk(m.args[0], 'pre').some(({ node: k }) => isOp(k) && INVERSE_TRIG.has(k.op)));
-    for (const shape of trigShapes(this, best)) tries.push({ node: shape, id: 'simplify.trig', name: 'Trigonometric identities', prefer: nested(best) && !nested(shape) });
+    for (const shape of trigShapes(this, best)) tries.push({ node: shape.node, id: 'simplify.trig', wording: `simplify.trig.${shape.how}`, name: 'Trigonometric identities', prefer: nested(best) && !nested(shape.node) });
     let unnested = false;   // a preferred shape was taken: none that nests again replaces it
     for (const t of tries) {
       if (unnested && t.id === 'simplify.trig' && !t.prefer) continue;
       if (t.prefer) unnested = true;
       if (nodeCount(t.node) < nodeCount(best) || t.prefer) {
-        extra = this.step(t.id, t.name, ['shorter'], best, t.node);   // the one step that names the shorter form
+        // a step for each shorter form taken (multiplied out, then factored): each starts where the last ended
+        raw.push(this.step(t.id, t.name, ['shorter'], best, t.node, {}, t.wording));
         best = t.node;
       }
     }
-    if (extra) raw.push(extra);
     return this.result(best, raw, options);
   }
 
@@ -351,10 +363,28 @@ class CAS {
     }
     const eqs = solutions.map((n) => op('=', [sym(variable), n]));
     const result = eqs.length ? eqs.reduce((acc, e) => (acc ? op('|', [acc, e]) : e), null) : null;
+    // each branch's steps as steps of the whole "… or …" line; the last line is the answer, in the answer's order
+    const chain = asChain(s.steps, start, { parse, replaceAt });
+    const branches = (n) => (isOp(n) && n.op === '|' ? n.args.flatMap(branches) : [n.s]);
+    const last = chain[chain.length - 1];
+    if (last && result && !options.approximate) {
+      let end = null;
+      try { end = parse(last.to); } catch { /* left as it is */ }
+      if (end && end.s !== result.s && branches(end).sort().join('\n') === branches(result).sort().join('\n')) last.to = result.s;
+      else if (end && end.s !== result.s) {
+        // the answers are there but not worked out (x = ln 1): one more line, when the line is answers and nothing else
+        const parts = (n) => (isOp(n) && n.op === '|' ? n.args.flatMap(parts) : [n]);
+        const answers = parts(end);
+        if (answers.length >= eqs.length && answers.every((e) => isOp(e) && e.op === '=' && e.args[0].s === variable)) chain.push(this.step('normal', 'Work out and collect', ['tidy', 'arithmetic'], end, result));
+      }
+    }
+    s.steps = chain;
     return {
       solutions, result, variable,
       text: s.always ? `true for every ${variable}` : result ? this.format(result) : s.unsolved.length ? `no exact solution found for ${variable}` : 'no solution',
       unsolved: s.unsolved.filter((e) => !e.always), always: s.always,
+      // a trig equation: `solutions` are those of one period; they repeat every `period` (null: not evenly, or the branches differ)
+      periodic: Boolean(s.periodic), period: s.period ?? null,
       steps: selectSteps(s.steps, stepOptions(options.steps)),
     };
   }
@@ -411,10 +441,20 @@ class CAS {
     const side = options.side === 'right' || options.side === '+' ? 1 : options.side === 'left' || options.side === '-' ? -1 : written ? written.side : 0;
     try {
       const { value, steps } = findLimit(this, f, variable, pointOf(point), side);
-      return { ...this.result(limitNode(value), steps, options), exists: true, infinite: Boolean(value.inf) };
+      // a limit worked on a part (the exponent of 1^∞, one factor) is a step of the whole expression
+      return { ...this.result(limitNode(value), asChain(steps, normal(f), { parse, replaceAt }), options), exists: true, infinite: Boolean(value.inf) };
     } catch (error) {
       if (!(error instanceof NoLimit)) throw error;
-      return { result: null, text: 'does not exist', exists: false, reason: error.message, steps: [] };
+      const none = { result: null, text: 'does not exist', exists: false, reason: error.message, steps: [] };
+      // a two-sided limit at a point: what each side does on its own (null where that side has none either)
+      if (!side && !pointOf(point).inf) {
+        const from = (s) => {
+          try { return limitNode(findLimit(this, f, variable, pointOf(point), s).value); } catch { return null; }
+        };
+        none.left = from(-1);
+        none.right = from(1);
+      }
+      return none;
     }
   }
 
@@ -497,7 +537,13 @@ export function createCAS(options = {}) {
   const shipped = options.defaults === false ? [] : [...DEFAULT_RULES, ...(options.complex ? COMPLEX_RULES : [])];
   const { specs, messages } = readRuleDocs([...shipped, ...(options.rules ?? [])]);
   const set = withComplex(options.complex, () => buildRuleSet(specs));
-  return new CAS(set, { ...MESSAGES, ...messages }, options.format ?? toText, options.read ?? null, Boolean(options.complex));
+  // a step with several wordings (simplify.trig.pythagorean …): rewording the step itself (simplify.trig) rewords
+  // them all, unless a rule file words one by its own key
+  const worded = { ...MESSAGES };
+  for (const key of Object.keys(messages)) {
+    for (const k of Object.keys(worded)) if (k.startsWith(`${key}.`) && !(k in messages)) delete worded[k];
+  }
+  return new CAS(set, { ...worded, ...messages }, options.format ?? toText, options.read ?? null, Boolean(options.complex));
 }
 
 export { CasError, DETAIL, toText, DEFAULT_RULES, COMPLEX_RULES };

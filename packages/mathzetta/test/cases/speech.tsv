@@ -22,6 +22,9 @@ dy/dx = ky	d y d x equals k y	d y d x equals k y
 e^x	e to the x	e to the x
 e^{2x}	e to the 2 x	e to the 2 x
 e^{-x^2}	e to the negative x squared	e to the negative x squared
+e^{\ln 5}	e to the power of the natural log of 5	e to the power of the natural log of 5
+x^{\sqrt{2}}	x to the power of the square root of 2	x to the power of the square root of 2
+2^{|x|}	2 to the power of the absolute value of x	2 to the power of the absolute value of x
 2^x	2 to the x	2 to the x
 x^{-1}	x to the negative 1	x to the negative 1
 x^{1/2}	x to the one half	x to the one half

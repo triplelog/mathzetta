@@ -1,4 +1,4 @@
-// Which steps to show, and which to explain.
+// Which steps to show, and which to explain; and steps worked on a part, as steps of the whole line (asChain).
 //
 //   steps: false                      no steps (fastest)
 //   steps: true                       every step, explained (the default)
@@ -57,9 +57,11 @@ function foldVariableDerivatives(raw) {
     if (prev.after) folded.after = ` ${prev.after} `.replace(` ${step.before} `, ' 1 ').replace(/ 1 \*(?= )/g, '').trim();
     if (prev.explanation) {
       const v = step.before.split(' ')[0];
+      // said once, however many dx/dx the step left (x^x leaves two)
+      const said = ` The derivative of ${v} is 1.`;
       folded.explanation = prev.explanation.endsWith(`the derivative of ${v}.`)
         ? `${prev.explanation.slice(0, -1)}, which is 1.`
-        : `${prev.explanation} The derivative of ${v} is 1.`;
+        : prev.explanation.endsWith(said) || prev.explanation.endsWith(`the derivative of ${v}, which is 1.`) ? prev.explanation : `${prev.explanation}${said}`;
     }
     out[out.length - 1] = folded;
   }
@@ -95,6 +97,50 @@ export function selectSteps(raw, options) {
     const last = out[out.length - 1];
     last.to = raw[raw.length - 1].to;
     last.also = [...(last.also ?? []), ...pending.ids];
+  }
+  return out;
+}
+
+/**
+ * Steps worked on parts of a line, as a chain over the whole line: each step's `from` is the `to` before it.
+ * A solver works one branch of "… or …" at a time, and a limit one part of its expression, so their own steps name
+ * only that part; a list of them cannot be shown line under line. Here each is found in the line so far and put
+ * back, and `path` says where it was. A rejected answer (solve.reject, from = to) takes its branch out of the line.
+ * A step whose `from` is nowhere in the line (the same thing in another order of terms) starts again from it.
+ * @param {object[]} raw steps with `from`/`to` as postfix
+ * @param {object} start the line the first step starts from (a node)
+ * @param {{ parse, replaceAt }} tools from expr.js (passed in: this file has no imports)
+ */
+export function asChain(raw, start, { parse, replaceAt }) {
+  const find = (root, text, path = []) => {
+    if (root.s === text) return path;
+    if (root.type !== 'op') return null;
+    for (let i = 0; i < root.args.length; i++) {
+      const found = find(root.args[i], text, path.concat(i));
+      if (found) return found;
+    }
+    return null;
+  };
+  const partAt = (root, path) => path.reduce((n, i) => n.args[i], root);
+  let line = start;
+  const out = [];
+  for (const step of raw) {
+    let at = find(line, step.from);
+    if (!at) {
+      try { line = parse(step.from); } catch { out.push(step); continue; }
+      at = [];
+    }
+    const before = line;
+    if (step.id === 'solve.reject') {
+      // the branch that failed its check goes; the last one standing stays on the line, with the reason beside it
+      const up = at.slice(0, -1);
+      if (at.length && partAt(line, up).op === '|') line = replaceAt(line, up, partAt(line, up).args[1 - at[at.length - 1]]);
+    } else if (step.to !== step.from) {
+      let to;
+      try { to = parse(step.to); } catch { out.push(step); continue; }
+      line = at.length ? replaceAt(line, at, to) : to;
+    }
+    out.push({ ...step, from: before.s, to: line.s, path: at.length ? [...at, ...(step.path ?? [])] : step.path });
   }
   return out;
 }

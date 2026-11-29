@@ -311,8 +311,6 @@ playground: any input, any operation, detail level, and a live rule editor).
 
 **Notation MathZetta doesn't read yet** (Inline Math can only draw what parses):
 - **Partial derivatives:** `\partial f / \partial x` becomes products.
-- **Derivative orders:** `f^{(4)}` becomes a power.
-- **Lists of answers:** `x = 2, x = -3` is rejected.
 - **Accents:** `\dot x` becomes a product.
 
 **Inline Math features worth adding next:**

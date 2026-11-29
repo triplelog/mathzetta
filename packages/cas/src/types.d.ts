@@ -334,6 +334,14 @@ export interface CAS {
         /** Equations left that no exact method solves (try { approximate: true }). */
         unsolved: Expr[];
         /**
+         * A sine, cosine or tangent was undone: `solutions` are the answers in one period, and there are infinitely
+         * many more. cos(2x) = 0 gives x = -π/4 or π/4, with `period` π: every answer is one of those plus a whole
+         * multiple of π.
+         */
+        periodic?: boolean;
+        /** How often periodic answers repeat (2π or π over the unknown's coefficient); null when they do not repeat evenly (sin(x²) = 0) or the branches differ. */
+        period?: Expr | null;
+        /**
          * For an inequality (<, >, ≤, ≥, or a chain a < E < b): where it holds, by a sign chart. Each piece is an
          * interval, ends exact (null: −∞ or ∞), or a single point (lo = hi). null when it can't be charted (trig).
          */
@@ -351,9 +359,18 @@ export interface CAS {
         infinite?: boolean;
         /** Why there is no limit: the sides differ, or it keeps swinging. */
         reason?: string;
+        /**
+         * When a two-sided limit at a point does not exist: the limit from the left and from the right (a number, ∞
+         * or -∞), null for a side that has none either (it keeps swinging, or has no real values there).
+         */
+        left?: Expr | null;
+        right?: Expr | null;
     };
-    /** Linear equations in several unknowns. */
-    /** `solution` is null unless there is exactly one. */
+    /**
+     * Linear equations in several unknowns. `solution` is null unless there is exactly one. The steps are a chain over the
+     * whole system (equations joined by &), one for each thing done to an equation: system.swap, system.scale,
+     * system.subtract, system.subtract-multiple, system.add, system.add-multiple.
+     */
     solveSystem(equations: ExprInput[], vars?: string[], options?: CallOptions): { solution: Record<string, Expr> | null; status: 'none' | 'one' | 'many'; text: string; steps: CASStep[] };
     /** Put values in ({ x: 2 } or { x: 'y 1 +' }) and simplify. */
     substitute(input: ExprInput, values: Record<string, number | string | Expr>, options?: CallOptions): CASResult;

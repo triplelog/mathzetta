@@ -59,7 +59,11 @@ export function solveEquation(cas, input, v, options = {}) {
     out.push(value);
   }
   out.sort(byValue);
-  return { solutions: out, unsolved, steps, always: unsolved.some((e) => e.always) };
+  // answers that repeat (a periodic function was undone): one period of them is given, and how often they repeat
+  // when every branch agrees on it
+  const periods = found.periods ?? [];
+  const period = out.length && periods.length && periods.every((p) => p && p.s === periods[0].s) ? periods[0] : null;
+  return { solutions: out, unsolved, steps, always: unsolved.some((e) => e.always), periodic: periods.length > 0 && out.length > 0, period };
 }
 
 /** Real answers first, smallest first; then complex ones by real part, then imaginary. */
@@ -196,7 +200,12 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
     record('solve.substitute', 'Substitute', ['substitute'], zero, eq(display(sub.poly), ZERO_NODE), { u: sym(u), kernel: display(sub.kernel) });
     const inner = [];
     solveBranch(cas, eq(display(sub.poly), ZERO_NODE), u, options, record, inner, unsolved, depth + 1);
-    for (const value of inner) solveBranch(cas, eq(display(sub.kernel), value), v, options, record, found, unsolved, depth + 1);
+    for (const value of inner) {
+      // back from u to what it stood for, as a step: the lines that follow are about the unknown again
+      const back = eq(display(sub.kernel), value);
+      record('solve.back', 'Substitute back', ['substitute'], eq(sym(u), value), back, { u: sym(u), kernel: display(sub.kernel) });
+      solveBranch(cas, back, v, options, record, found, unsolved, depth + 1);
+    }
     return;
   }
   return giveUp(cas, zero, v, options, record, found, unsolved);
@@ -242,6 +251,7 @@ function isolate(cas, equation, D, F, v, options, record, found, unsolved, depth
   // undo the outermost function with a rule
   const r = rewrite(current, cas.set.view('isolate'), { format: cas.format, maxSteps: 1, variable: v });
   if (r.steps.length) {
+    notePeriod(r.steps[0], current, v, found);
     steps(record, r.steps);
     return solveBranch(cas, r.node, v, options, record, found, unsolved, depth + 1);
   }
@@ -272,6 +282,28 @@ const isPolynomialIn = (x, v) => {
   const cs = coefficients(x, v);
   return Boolean(cs) && [...cs.values()].every((c) => !mentions(c, v));
 };
+
+/**
+ * A rule that undid a periodic function (its tags say how often the function repeats: `period-2pi`, `period-pi`)
+ * gives the answers of one period only. How often they repeat in the unknown is noted on `found.periods`: the
+ * function's period over |a| when its argument is a·v + b, or null when the argument is anything else (sin(x²) = 0:
+ * the answers do not repeat evenly).
+ */
+function notePeriod(step, equation, v, found) {
+  const tag = (step.tags ?? []).find((t) => t === 'period-2pi' || t === 'period-pi');
+  if (!tag) return;
+  found.periods ??= [];
+  const inside = equation.args[0].args?.[0];
+  let period = null;
+  try {
+    const cs = inside ? coefficients(expand(canon(inside)), v) : null;
+    const a = cs && [...cs.keys()].every((d) => d === 0 || d === 1) ? cs.get(1) : null;
+    if (a && !mentions(a, v) && isN(a) && !a.q.isZero) {
+      period = display(mul([N(new Q(tag === 'period-2pi' ? 2n : 1n, 1n).div(a.q.abs())), canon(sym('pi'))]));
+    }
+  } catch { /* not a·v + b: no even period */ }
+  found.periods.push(period);
+}
 
 function steps(record, list) {
   for (const s of list) record.raw(s);
@@ -497,6 +529,8 @@ const decimal = (x) => exactNum(Number.isInteger(x) ? String(x) : x.toFixed(17))
  * Coefficients of the unknowns must be numbers; the right sides may be anything.
  * @returns {{ solution: Map<string, node> | null, steps, status: 'one'|'none'|'many' }}
  */
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+
 export function solveLinearSystem(cas, equations, vars) {
   const steps = [];
   const rows = equations.map((e) => {
@@ -514,24 +548,44 @@ export function solveLinearSystem(cas, equations, vars) {
     return { coeffs, rhs: neg(constant) };
   });
   const system = () => rows.map((r) => eq(display(add(r.coeffs.map((c, i) => mul([N(c), canon(sym(vars[i]))])))), display(r.rhs))).reduce((acc, e) => (acc ? op('&', [acc, e]) : e), null);
+  // one step for each thing done to an equation, so every line of the working can be shown:
+  // equations change places, one is divided by a number, a multiple of one is taken from another
+  const nth = (i) => ORDINALS[i] ?? `${i + 1}th`;
+  const record = (id, name, before, values) => {
+    const after = system();
+    if (after.s !== before.s) steps.push(cas.step(id, name, ['eliminate'], before, after, values));
+  };
   let pivotRow = 0;
   const pivots = [];
   for (let col = 0; col < vars.length && pivotRow < rows.length; col++) {
     const p = rows.findIndex((r, i) => i >= pivotRow && !r.coeffs[col].isZero);
     if (p < 0) continue;
-    [rows[pivotRow], rows[p]] = [rows[p], rows[pivotRow]];
-    const before = system();
+    const v = sym(vars[col]);
+    if (p !== pivotRow) {
+      const before = system();
+      [rows[pivotRow], rows[p]] = [rows[p], rows[pivotRow]];
+      record('system.swap', 'Swap', before, { v, row: nth(pivotRow), other: nth(p) });
+    }
     const pr = rows[pivotRow];
     const lead = pr.coeffs[col];
-    pr.coeffs = pr.coeffs.map((c) => c.div(lead));
-    pr.rhs = mul([N(lead.inv()), pr.rhs]);
+    if (!lead.equals(Q.ONE)) {
+      const before = system();
+      pr.coeffs = pr.coeffs.map((c) => c.div(lead));
+      pr.rhs = mul([N(lead.inv()), pr.rhs]);
+      record('system.scale', 'Divide', before, { v, row: nth(pivotRow), by: display(N(lead)) });
+    }
     for (let i = 0; i < rows.length; i++) {
       if (i === pivotRow || rows[i].coeffs[col].isZero) continue;
+      const before = system();
       const factor = rows[i].coeffs[col];
       rows[i].coeffs = rows[i].coeffs.map((c, j) => c.sub(factor.mul(pr.coeffs[j])));
       rows[i].rhs = add([rows[i].rhs, mul([N(factor.neg()), pr.rhs])]);
+      // "subtract 3 times …", "add 3 times …" for −3, and plain "subtract" / "add" for ±1
+      const times = factor.sign < 0 ? factor.neg() : factor;
+      const once = times.equals(Q.ONE);
+      const id = `system.${factor.sign < 0 ? 'add' : 'subtract'}${once ? '' : '-multiple'}`;
+      record(id, 'Eliminate', before, { v, row: nth(i), from: nth(pivotRow), k: display(N(times)) });
     }
-    steps.push(cas.step('system.eliminate', 'Eliminate', ['eliminate'], before, system(), { v: sym(vars[col]) }));
     pivots.push(col);
     pivotRow++;
   }

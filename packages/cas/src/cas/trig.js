@@ -21,7 +21,12 @@ const TRIG = new Set(['sin', 'cos', 'tan', 'sec', 'csc', 'cot']);
 const MAX_TERMS = 200;
 const two = () => exactNum('2');
 
-/** The other shapes of node that the identities give (display nodes), or [] when it has no trig in it. */
+/**
+ * The other shapes of node that the identities give, or [] when it has no trig in it: { node, how }, a display
+ * node and which identity made it — 'double-angle' (read backward: 2 sin u cos u = sin 2u), 'pythagorean'
+ * (sin² + cos² = 1 changed it), 'expand-double' (a double angle written out), 'sin-cos' (only tan, sec, csc,
+ * cot written with sin and cos, and canceled).
+ */
 export function trigShapes(cas, node) {
   if (!hasTrig(node)) return [];
   let atoms;
@@ -35,16 +40,19 @@ export function trigShapes(cas, node) {
     return [];
   }
   const out = [];
+  const doubled = hasDouble(node);
   // three ways with sin² + cos² = 1: every sin² written in cos, every cos² in sin, or neither (so cos² − sin² can factor)
   for (const mode of ['sin', 'cos', 'none']) {
     try {
-      const num = mode === 'none' ? expand(x.num) : reduce(x.num, atoms, mode);
-      const den = mode === 'none' ? expand(x.den) : reduce(x.den, atoms, mode);
+      const plain = [expand(x.num), expand(x.den)];
+      const num = mode === 'none' ? plain[0] : reduce(x.num, atoms, mode);
+      const den = mode === 'none' ? plain[1] : reduce(x.den, atoms, mode);
       if (!num || !den) continue;
-      const shapes = [over(num, den)];
+      const used = display(num).s !== display(plain[0]).s || display(den).s !== display(plain[1]).s;   // sin² + cos² = 1 changed something
+      const shapes = [{ p: over(num, den), how: used ? 'pythagorean' : doubled ? 'expand-double' : 'sin-cos' }];
       const halved = [halfAngles(num, atoms), halfAngles(den, atoms)];
-      if (halved[0] && halved[1]) shapes.push(over(halved[0], halved[1]));
-      for (const shape of shapes) out.push(name(cas, back(shape, atoms)));
+      if (halved[0] && halved[1]) shapes.push({ p: over(halved[0], halved[1]), how: 'double-angle' });
+      for (const shape of shapes) out.push({ node: name(cas, back(shape.p, atoms)), how: shape.how });
     } catch {
       /* this shape doesn't come out: the others still may */
     }
@@ -53,6 +61,8 @@ export function trigShapes(cas, node) {
 }
 
 const hasTrig = (n) => isOp(n) && (TRIG.has(n.op) || n.args.some(hasTrig));
+/** sin 2u or cos 2u somewhere: an angle written as twice another. */
+const hasDouble = (n) => isOp(n) && (((n.op === 'sin' || n.op === 'cos') && isOp(n.args[0]) && n.args[0].op === '*' && isNum(n.args[0].args[0]) && Number(n.args[0].args[0].value) === 2) || n.args.some(hasDouble));
 
 /** tan, sec, csc and cot as sin and cos; sin 2u and cos 2u as the base angle's. */
 function toSinCos(n) {

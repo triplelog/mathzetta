@@ -36,8 +36,8 @@ written by `format`), and takes `{ steps, approximate }` (below).
 | `expand(x)`, `factor(x)`, `cancel(x)` | multiplied out; factored over the rationals; one fraction with common factors canceled |
 | `diff(x, v, { order })` | the differentiate rules (rules/calculus.yaml + rules/cas/derivatives.yaml), then the simplify rules; the answer is canceled or multiplied out when that is shorter (never factored: x²·cos x + 2x·sin x stays) |
 | `integrate(x, v, { from, to, constant })` | the integrate rules, then (when no rule fits) one canceled fraction, dividing the polynomials, multiplying out, taking a number out, a linear substitution, polynomial division and partial fractions (linear factors and one irreducible quadratic, by completing the square: ln and arctan), odd powers of sin and cos, the reduction formula for secⁿ and cscⁿ, eᵃˣ·sin bx (by parts twice), sin A cos B (product to sum), √(c − kx²) (a trig substitution), u-substitution (∫ f(g)·g′: x e^(x²), ln x / x, x/(x² + 1)), integration by parts (also ∫ arctan x, arcsin x alone). `from`/`to` (or an `int` with limits) gives F(b) − F(a), refused when the integrand has no value between the limits. `{ constant: true }` adds `+ C` (`{ constant: 'k' }` names it); `integrate(x, options)` works too |
-| `solve(eq, v)` | `{ solutions, result, text, steps, unsolved, always }` — see below; an inequality (`<` `>` `≤` `≥`, or a chain `-1 < 2x + 1 < 5`) gives `{ pieces, intervals, text }`: `'x < -2 or x > 2'`, `'(-∞, -2) ∪ (2, ∞)'` |
-| `solveSystem(eqs, vars)` | linear equations, exact elimination: `{ solution: { x, y }, status: 'one' \| 'none' \| 'many' }` |
+| `solve(eq, v)` | `{ solutions, result, text, steps, unsolved, always, periodic, period }` — see below (a trig equation's `solutions` are those of one period: cos(2x) = 0 gives −π/4 and π/4 with `period` π, so every answer is one of them plus a whole multiple of π; `period` is null when they do not repeat evenly); an inequality (`<` `>` `≤` `≥`, or a chain `-1 < 2x + 1 < 5`) gives `{ pieces, intervals, text }`: `'x < -2 or x > 2'`, `'(-∞, -2) ∪ (2, ∞)'` |
+| `solveSystem(eqs, vars)` | linear equations, exact elimination: `{ solution: { x, y }, status: 'one' \| 'none' \| 'many' }`, with a step for each thing done to an equation (two change places, one is divided by a number, a multiple of one is taken from another) |
 | `limit(x, v, to, { side })` | the limit as v → to (a number, `\\infty`, `-\\infty`; or a written `\\lim_{x \\to a} …`, one-sided `a^+`): a number, `∞`, `-∞`, or `does not exist` (`exists: false`, `reason`) — see below |
 | `substitute(x, { x: 2, y: 'z + 1' })` | put values in, simplify |
 | `equivalent(a, b)` | `{ equal, how: 'exact' \| 'numeric' }` |
@@ -155,6 +155,19 @@ part and put back in the line), `before`/`after` that part. The steps of an
 integral or a derivative are a chain: each `from` is the `to` before it, and the
 last `to` is the answer (before `+ C`). A linear substitution's 1/a stands in
 front from the substitution on: ∫ e^(2x) dx → (∫ e^u du)/2 → e^u/2 → e^(2x)/2.
+So are the steps of `solve` (each branch of "… or …" is worked in the whole line, and an answer
+that fails its check leaves it) and of `limit` (over the expression inside the lim).
+So are the steps of `simplify` (each shorter form it takes is a step: multiplied
+out, then factored) and of `solveSystem`, whose lines are the whole system. One
+step id can have several wordings: `simplify.trig` is explained by the message
+`simplify.trig.sin-cos`, `.pythagorean`, `.expand-double` or `.double-angle`,
+whichever identity did the work. A rule file's `messages:` can reword each by
+its own key, or all of them at once through `simplify.trig`.
+
+A two-sided limit that does not exist has `left` and `right`: what each side
+does on its own (`null` for a side with no limit either). From one side, or out
+at ±∞, an absolute value is opened by the sign of what is inside (step
+`limit.abs`): the limit of |x|/x from the left is that of −x/x.
 
 ```js
 cas.diff(f, 'x', { steps: true })        // every step, explained (default)

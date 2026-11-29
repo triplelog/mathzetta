@@ -1,4 +1,4 @@
-# ambiguity.tsv — input that can be read two ways, and the reading MathZetta takes (docs/how-it-works.md, "When math can be read two ways"; the home page shows some).
+# ambiguity.tsv — input that can be read two ways, and the reading MathZetta takes (docs/how-it-works.md, "Ambiguous math"; the home page shows some).
 # Columns: Input, Postfix, Text. A blank cell is not checked; ERROR (or ERROR: text) expects a refusal; a # line is a note.
 Input	Postfix	Text
 

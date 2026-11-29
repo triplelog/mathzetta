@@ -2,6 +2,48 @@
 
 Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@mathzetta/cas`.
 
+## @mathzetta/cas 0.3.3, mathzetta 1.5.1
+
+Not published yet. More of what a consumer drawing the steps on a board ran into.
+
+### @mathzetta/cas 0.3.3
+
+- **A system's steps are one for each thing done to an equation.** `solveSystem` gave one step for a whole
+  elimination ("Use one equation to remove x from the others"); now two equations change places (`system.swap`),
+  one is divided by a number (`system.scale`), and a multiple of one is taken from another (`system.subtract`,
+  `system.subtract-multiple`, `system.add`, `system.add-multiple`), each a line of the whole system and each naming
+  its equations: "Subtract 3/2 times the second equation from the first one: y goes from it." The message
+  `system.eliminate` is gone.
+- **The trig step says which identity did the work.** `simplify.trig` (the id is unchanged) is worded by one of four
+  messages: `simplify.trig.sin-cos` (tan, sec, csc, cot written with sin and cos), `.pythagorean` (sin² + cos² = 1
+  changed something), `.expand-double` (a double angle written out) and `.double-angle` (read backward). A rule file
+  that rewords `simplify.trig` still rewords all four.
+- **`simplify` shows each shorter form it took.** 2x² + 2x(2x + 3) is multiplied out and then factored; only the
+  second step was reported, starting from an expression the caller never saw. Its steps are a chain now.
+- **The steps of `solve` and `limit` are a chain too.** After "a product is zero when a factor is", each branch's
+  steps named only that branch (`x - 3 = 0` → `x = 3`), and a limit worked on a part (the exponent of 1^∞) named
+  only the part; now every `from`/`to` is the whole line (`x = 2 or x - 3 = 0` → `x = 2 or x = 3`), `path` says
+  which part, an answer that fails its check (`solve.reject`) takes its branch out of the line, and the last `to`
+  is the answer. A substitution (e^(2x) − 3e^x + 2 = 0 in u) now has its step back (`solve.back`: "Put e^x back for
+  u"), and answers left unworked (x = ln 1) get a closing line. (Inequalities keep their one sign-chart step.)
+- d/dx x^x: its explanation said "The derivative of x is 1." twice (the step leaves two dx/dx).
+- **One-sided limits through an absolute value:** |x|/x from the left threw "this limit went too deep" (0/0, and
+  L'Hôpital's rule gives |x|/x back). From one side, or out at ±∞, the bars come off by the sign of what is inside
+  (step `limit.abs`: "x is negative on this side, so |x| is -x").
+- **`solve` says how often a trig equation's answers repeat.** cos(2x) = 0 gave x = −π/4 or π/4, and its step said
+  "add 2πk for the rest" — true of the angle 2x, not of x, whose answers repeat every π. The result now has
+  `periodic` (a sine, cosine or tangent was undone: `solutions` are one period's) and `period` (2π or π over the
+  unknown's coefficient; null when the answers do not repeat evenly, as in sin(x²) = 0, or the branches differ).
+  The three rules' explanations name the angle ("2x is ±arccos 0, and any whole number of turns more"), and carry
+  the tags `period-2pi` / `period-pi`, which is how a rule of your own says the same.
+- **A two-sided limit that does not exist has `left` and `right`:** the limit from each side as a node (∞ and -∞
+  too), null for a side with none. They were only in the words of `reason`, as rounded decimals.
+
+### mathzetta 1.5.1
+
+- Speech: an exponent that starts with "the" takes "to the power of": e^(ln 5) is "e to the power of the natural log
+  of 5" (it was "e to the the natural log of 5"), x^√2 "x to the power of the square root of 2".
+
 ## @mathzetta/cas 0.3.2
 
 Fixes, most of them found by a consumer drawing the steps on a board:

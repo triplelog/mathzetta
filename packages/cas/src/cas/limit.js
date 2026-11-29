@@ -126,7 +126,7 @@ export function findLimit(cas, f, v, a, side = 0) {
   const L = new Limits(cas, v, a, side, steps);
   let result;
   try {
-    result = L.of(normal(f), 0);
+    result = L.of(normal(withoutAbs(L, f)), 0);
     if (result.bnd) throw new NoLimit('it keeps swinging between bounds');
   } catch (error) {
     // "no limit" must agree with the numbers too: sides that settle on one value say otherwise
@@ -141,6 +141,39 @@ export function findLimit(cas, f, v, a, side = 0) {
   }
   verify(f, v, a, side, result);
   return { value: result, steps };
+}
+
+/**
+ * From one side (or out at ±∞) what is inside an absolute value keeps one sign, so the bars come off: left of 0,
+ * |x| is −x. Otherwise |x|/x from the left is 0/0, and L'Hôpital's rule only gives it back.
+ */
+function withoutAbs(L, f) {
+  const { v, a, side } = L;
+  const from = a.inf ? a.inf : side;
+  if (!from) return f;
+  let out = f;
+  const open = (n) => {
+    if (!isOp(n)) return n;
+    const args = n.args.map(open);
+    const m = args.some((arg, i) => arg !== n.args[i]) ? op(n.op, args) : n;
+    if (m.op !== 'abs' || !freeSymbols(m.args[0]).has(v)) return m;
+    const sign = signNear(m.args[0], v, a, from);
+    if (!sign) return m;
+    const to = sign > 0 ? m.args[0] : normal(op('neg', [m.args[0]]));
+    const next = normal(replacePart(out, m, to));
+    L.step('limit.abs', 'Absolute value', out, next, { inside: m.args[0], abs: m, to, sign: sign > 0 ? 'positive' : 'negative', where: a.inf ? 'that far out' : 'on this side' });
+    out = next;
+    return to;
+  };
+  open(f);
+  return out;
+}
+
+/** `root` with every part written like `part` replaced by `to`. */
+function replacePart(root, part, to) {
+  if (root.s === part.s) return to;
+  if (!isOp(root)) return root;
+  return op(root.op, root.args.map((arg) => replacePart(arg, part, to)));
 }
 
 class Limits {

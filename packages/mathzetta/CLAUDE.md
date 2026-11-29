@@ -53,7 +53,7 @@ Rebuild after changing `src/`: the website's pages, tabc/sqldn and `npm test` (p
   format), `bindings`, `python` (runs python3), `package` (the build). Shared helpers (`quick`, SQLite) are in `test/helpers.js`.
 - `test/cases/` — the table tests, one file per subject:
   `reading.tsv` (how input is read: text, LaTeX, unicode, names), `code-spellings.tsv` (spreadsheets, SQL, numpy, SymPy, GLSL),
-  `english.tsv` (plain English), `ambiguity.tsv` (input with two readings: the rows of docs/how-it-works.md's "When math can be read two ways" — change both together), `precedence.tsv`, `every-output.tsv` (237 inputs through JavaScript, LaTeX, MathML, SQL,
+  `english.tsv` (plain English), `ambiguity.tsv` (input with two readings: the rows of docs/how-it-works.md's "Ambiguous math" — change both together), `precedence.tsv`, `every-output.tsv` (237 inputs through JavaScript, LaTeX, MathML, SQL,
   Python, a spreadsheet, text: arithmetic, logic, named functions, sets), `operators.tsv`, `calculus.tsv`, `speech.tsv`,
   `glsl.tsv`, `formulas.tsv` (over formula-data.csv). Columns: Clean, Postfix, Latex, MathML, JavaScript, Python, SQL, Excel,
   Text, Evaluated, Speech, GLSL — a blank cell isn't checked (test/checks.js). The website's test runner (mathzetta-website, private; its dev server edits these files) changes
