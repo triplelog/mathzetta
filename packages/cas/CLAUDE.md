@@ -9,6 +9,7 @@ dependency (the playground, the CAS tests, check:sympy).
 npm test        # test/run.mjs — engine, rules, CAS (tables + property checks against mathzetta's evaluate)
 npm run build:rules   # rules/calculus.yaml + rules/cas/*.yaml → src/cas/default-rules.js (a test fails if stale)
 npm run check:sympy   # CAS answers vs real SymPy (python3 + sympy)
+npm run build         # dist/cas.esm.min.js (tools/build.mjs): '@mathzetta/cas' and '@mathzetta/cas/engine' in one minified file for pages; not committed. The two entries must not share an export name (test/bundle.test.js)
 ```
 
 ## Where things are

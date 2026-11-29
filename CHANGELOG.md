@@ -6,6 +6,10 @@ Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@math
 
 Not published yet.
 
+- **One file for a page: `dist/cas.esm.min.js`** (`npm run build`; about 186 KB, 58 KB gzipped). It holds both
+  entries, `@mathzetta/cas` and `@mathzetta/cas/engine`, so a buildless page maps both names to it in its import
+  map and makes one request where the sources took about 35. Node and bundlers still get the sources. It is the
+  package's `jsdelivr` file.
 - **`solve` says how often a trig equation's answers repeat.** cos(2x) = 0 gave x = −π/4 or π/4, and its step said
   "add 2πk for the rest" — true of the angle 2x, not of x, whose answers repeat every π. The result now has
   `periodic` (a sine, cosine or tangent was undone: `solutions` are one period's) and `period` (2π or π over the

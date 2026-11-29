@@ -28,6 +28,16 @@ postfix, and [Inline Math](https://github.com/triplelog/mathzetta/tree/main/pack
 draws the results (`@mathzetta/inlinemath/cas` puts the CAS and its steps in drawn math). The
 guide to the CAS is [docs/cas.md](docs/cas.md); try it at [mathzetta.com/cas/](https://mathzetta.com/cas/).
 
+In a page without a build step, `dist/cas.esm.min.js` is the CAS and the engine in one minified file
+(one request in place of one per source file); map both names to it:
+
+```html
+<script type="importmap">{ "imports": {
+  "@mathzetta/cas": "https://cdn.jsdelivr.net/npm/@mathzetta/cas@0.3/dist/cas.esm.min.js",
+  "@mathzetta/cas/engine": "https://cdn.jsdelivr.net/npm/@mathzetta/cas@0.3/dist/cas.esm.min.js"
+} }</script>
+```
+
 ## The rule engine: `@mathzetta/cas/engine`
 
 Under the CAS is a rule engine you can use on its own:
@@ -274,6 +284,7 @@ docs/cas.md        the CAS guide
 npm test              # the engine, the shipped rules and the CAS (mathzetta, a dev dependency, reads the CAS tests' inputs)
 npm run check:sympy   # the CAS against SymPy (python3 with sympy)
 npm run build:rules   # after editing rules/*.yaml: regenerates src/cas/default-rules.js (a test fails if it is stale)
+npm run build         # dist/cas.esm.min.js: both entries in one file, for pages (a test fails if it is missing or from another version)
 ```
 
 ## Notation
