@@ -2,6 +2,17 @@
 
 Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@mathzetta/cas`.
 
+## @mathzetta/cas 0.3.4
+
+Not published yet.
+
+- **`solve` says how often a trig equation's answers repeat.** cos(2x) = 0 gave x = −π/4 or π/4, and its step said
+  "add 2πk for the rest" — true of the angle 2x, not of x, whose answers repeat every π. The result now has
+  `periodic` (a sine, cosine or tangent was undone: `solutions` are one period's) and `period` (2π or π over the
+  unknown's coefficient; null when the answers do not repeat evenly, as in sin(x²) = 0, or the branches differ).
+  The three rules' explanations name the angle ("2x is ±arccos 0, and any whole number of turns more"), and carry
+  the tags `period-2pi` / `period-pi`, which is how a rule of your own says the same.
+
 ## @mathzetta/cas 0.3.3, mathzetta 1.5.1
 
 Not published yet. More of what a consumer drawing the steps on a board ran into.
@@ -30,12 +41,6 @@ Not published yet. More of what a consumer drawing the steps on a board ran into
 - **One-sided limits through an absolute value:** |x|/x from the left threw "this limit went too deep" (0/0, and
   L'Hôpital's rule gives |x|/x back). From one side, or out at ±∞, the bars come off by the sign of what is inside
   (step `limit.abs`: "x is negative on this side, so |x| is -x").
-- **`solve` says how often a trig equation's answers repeat.** cos(2x) = 0 gave x = −π/4 or π/4, and its step said
-  "add 2πk for the rest" — true of the angle 2x, not of x, whose answers repeat every π. The result now has
-  `periodic` (a sine, cosine or tangent was undone: `solutions` are one period's) and `period` (2π or π over the
-  unknown's coefficient; null when the answers do not repeat evenly, as in sin(x²) = 0, or the branches differ).
-  The three rules' explanations name the angle ("2x is ±arccos 0, and any whole number of turns more"), and carry
-  the tags `period-2pi` / `period-pi`, which is how a rule of your own says the same.
 - **A two-sided limit that does not exist has `left` and `right`:** the limit from each side as a node (∞ and -∞
   too), null for a side with none. They were only in the words of `reason`, as rounded decimals.
 
