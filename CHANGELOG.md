@@ -4,8 +4,6 @@ Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@math
 
 ## @mathzetta/cas 0.3.4
 
-Not published yet.
-
 - **One file for a page: `dist/cas.esm.min.js`** (`npm run build`; about 186 KB, 58 KB gzipped). It holds both
   entries, `@mathzetta/cas` and `@mathzetta/cas/engine`, so a buildless page maps both names to it in its import
   map and makes one request where the sources took about 35. Node and bundlers still get the sources. It is the
@@ -19,7 +17,7 @@ Not published yet.
 
 ## @mathzetta/cas 0.3.3, mathzetta 1.5.1
 
-Not published yet. More of what a consumer drawing the steps on a board ran into.
+More of what a consumer drawing the steps on a board ran into.
 
 ### @mathzetta/cas 0.3.3
 
@@ -178,7 +176,7 @@ Outputs that ran but meant something else, found by checking the table tests' ex
 
 ## mathzetta 1.4.0
 
-Text search in formulas over table columns. Not published yet.
+Text search in formulas over table columns.
 
 - **`"ab" in name`** (or `"ab" ∈ name`, `contains(name, "ab")`): is the text somewhere in the value?
   **`startswith(name, "ab")`**: does the value start with it? Both ignore the case of the letters A to Z, and
