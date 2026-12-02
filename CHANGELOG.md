@@ -2,6 +2,26 @@
 
 Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@mathzetta/cas`.
 
+## @mathzetta/cas 0.3.5
+
+Not published yet. What a derivative gives, solved: f′ = 0 and f′ > 0 for the functions a calculus course uses.
+
+- **A shared power with a symbolic exponent is factored out:** `factor('x e^x + e^x')` is e^x·(x + 1) (it was left
+  alone), 2^x likewise.
+- **A factor that is never 0 is divided away** (any power of a positive number: e^x, 2^(x + 1)), with the step
+  `solve.never-zero` ("e^x is never 0, so the rest must be"). x·e^x + e^x = 0 is x = -1 and x²e^(-x) - 2x·e^(-x) = 0
+  is x = 0 or 2 (both were "no exact solution"); e^x = 0 has no solution. Inequalities follow: x·e^x + e^x > 0 is x > -1.
+- **A polynomial in x^k is solved with u = x^k** (`solve.substitute`): 3x⁴ + 2x² - 1 = 0 (no rational roots: it was
+  unsolved), x⁶ - 9x³ + 8 = 0. A quadratic in x^k is substituted before rational roots are tried.
+- **a·sin u + b·cos u = 0 is tan u = -b/a** (`solve.sin-cos`): cos x - sin x = 0 is x = π/4, repeating every π.
+- **sin u and even powers of cos u together** (or the other way round) are written in one function with
+  sin² + cos² = 1 (`solve.pythagorean`): 2cos²x + sin x - 1 = 0, cos²x - sin²x = 0. A trig function of any angle in
+  the unknown (sin 2x) can be the u of a substitution.
+- **`solve(eq, v, { interval: [lo, hi] })`:** only the answers in it, each repeating answer at every repeat there
+  (sin 2x = 1/2 on [0, 2π] has four), with the step `solve.interval`; the result has `interval`. An inequality is
+  charted between the two ends, so a trig inequality — on the whole line still unsolved — is solved on an interval:
+  cos x - sin x > 0 on [0, 2π] is [0, π/4) ∪ (5π/4, 2π].
+
 ## @mathzetta/cas 0.3.4
 
 - **One file for a page: `dist/cas.esm.min.js`** (`npm run build`; about 186 KB, 58 KB gzipped). It holds both

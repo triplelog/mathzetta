@@ -283,6 +283,14 @@ export interface CallOptions {
     /** Also write the answer as a decimal: true (15 significant figures) or a number of figures. */
     approximate?: boolean | number;
 }
+/** solve's options: those of every call, and an interval to solve on. */
+export interface SolveOptions extends CallOptions {
+    /**
+     * [lo, hi]: only the answers in it — a trig equation's every repeat there (sin(2x) = 1/2 on [0, 2π] has four), and an
+     * inequality's sign chart between the two ends (a trig inequality is solved only on an interval).
+     */
+    interval?: [ExprInput, ExprInput];
+}
 export interface CASResult {
     /** The answer, or null when there is none. */
     result: Expr | null;
@@ -326,7 +334,7 @@ export interface CAS {
     integrate(input: ExprInput, v?: string, options?: IntegrateOptions): CASResult;
     integrate(input: ExprInput, options?: IntegrateOptions): CASResult;
     /** Solve an equation (or expression = 0) for v. */
-    solve(input: ExprInput, v?: string, options?: CallOptions): CASResult & {
+    solve(input: ExprInput, v?: string, options?: SolveOptions): CASResult & {
         solutions: Expr[];
         variable: string;
         /** True for every value of the variable (x = x). */
@@ -341,6 +349,8 @@ export interface CAS {
         periodic?: boolean;
         /** How often periodic answers repeat (2π or π over the unknown's coefficient); null when they do not repeat evenly (sin(x²) = 0) or the branches differ. */
         period?: Expr | null;
+        /** With `{ interval }`: its two ends, as given (the answers are those in it, every repeat of a repeating one). */
+        interval?: [Expr, Expr];
         /**
          * For an inequality (<, >, ≤, ≥, or a chain a < E < b): where it holds, by a sign chart. Each piece is an
          * interval, ends exact (null: −∞ or ∞), or a single point (lo = hi). null when it can't be charted (trig).

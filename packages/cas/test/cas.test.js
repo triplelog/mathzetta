@@ -942,3 +942,81 @@ suite('cas: the steps of solve and limit are a chain over the whole line', () =>
     equal(why.split('The derivative of x is 1.').length - 1, 1, why);
   });
 });
+
+// Derivative applications (0.3.5): f' = 0 and f' > 0 for the functions a calculus course uses — a factor that is never
+// zero (e^x), polynomials in x², a·sin + b·cos, sin² and cos² together, and trig answers listed on an interval.
+suite('cas: solving what derivatives give', () => {
+  const chain = (steps) => steps.every((s, i) => i === 0 || s.from === steps[i - 1].to);
+  const solved = (text, interval) => cas.solve(text, 'x', interval ? { interval } : {});
+
+  test('a shared power with a symbolic exponent is factored out', () => {
+    equal(cas.factor('x e^x + e^x').text, 'e^x·(x + 1)');
+    equal(cas.factor('x^2 2^x - 4 2^x').text, '2^x·(x - 2)·(x + 2)');
+  });
+  test('e^x is never 0: it is divided away, with a step that says so', () => {
+    for (const [eq, want] of [['x e^x + e^x = 0', 'x = -1'], ['x e^x = 0', 'x = 0'], ['-x^2 e^(-x) + 2x e^(-x) = 0', 'x = 0 or x = 2'],
+      ['x^2 e^x - 4 e^x = 0', 'x = -2 or x = 2'], ['e^x = 0', 'no solution']]) {
+      const r = solved(eq);
+      equal(r.text, want, eq);
+      assert(r.steps.some((s) => s.id === 'solve.never-zero' || s.id === 'solve.never'), `${eq}: ${r.steps.map((s) => s.id)}`);
+      assert(chain(r.steps), `${eq}: ${r.steps.map((s) => `${s.from} → ${s.to}`).join(' | ')}`);
+    }
+    equal(solved('x e^x + e^x = 0').steps.find((s) => s.id === 'solve.never-zero').explanation, 'e^x is never 0, so the rest must be: divide both sides by it.');
+  });
+  test('a polynomial in x^k: u = x^k first', () => {
+    equal(solved('3x^4 + 2x^2 - 1 = 0').text, 'x = -sqrt(3)/3 or x = sqrt(3)/3');
+    equal(solved('x^4 - 5x^2 + 4 = 0').text, 'x = -2 or x = -1 or x = 1 or x = 2');
+    const r = solved('x^6 - 9x^3 + 8 = 0');
+    equal(r.text, 'x = 1 or x = 2');
+    deepEqual(r.unsolved, []);
+    equal(r.steps[0].id, 'solve.substitute');
+  });
+  test('a·sin u + b·cos u = 0 is tan u = -b/a', () => {
+    for (const [eq, want] of [['cos(x) - sin(x) = 0', 'x = π/4'], ['2 sin(x) + 2 sqrt(3) cos(x) = 0', 'x = -π/3'], ['sin(2x) + cos(2x) = 0', 'x = -π/8']]) {
+      const r = solved(eq);
+      equal(r.text, want, eq);
+      assert(r.steps.some((s) => s.id === 'solve.sin-cos'), eq);
+    }
+    equal(cas.format(solved('sin(2x) + cos(2x) = 0').period), 'π/2');
+  });
+  test('sin² and cos² together: written in one of them', () => {
+    const r = solved('2cos(x)^2 + sin(x) - 1 = 0');
+    equal(r.text, 'x = -π/6 or x = π/2 or x = 7π/6');
+    assert(r.steps.some((s) => s.id === 'solve.pythagorean'));
+    equal(solved('cos(x)^2 - sin(x)^2 = 0').text, 'x = -π/4 or x = π/4');
+  });
+  test('on an interval: every answer in it, each repeat of a repeating one', () => {
+    const r = solved('sin(2x) = 1/2', ['0', '2pi']);
+    equal(r.text, 'x = π/12 or x = 5π/12 or x = 13π/12 or x = 17π/12');
+    deepEqual(r.interval.map((n) => cas.format(n)), ['0', '2π']);
+    equal(r.periodic, false);
+    assert(r.steps.some((s) => s.id === 'solve.interval'));
+    assert(chain(r.steps), r.steps.map((s) => `${s.from} → ${s.to}`).join(' | '));
+    equal(solved('cos(x) - sin(x) = 0', ['0', '2pi']).text, 'x = π/4 or x = 5π/4');
+    equal(solved('tan(x) = 1', ['-pi', 'pi']).text, 'x = -3π/4 or x = π/4');
+    equal(solved('x^2 - 4 = 0', ['0', '5']).text, 'x = 2');                          // not periodic: only filtered
+    throws(() => solved('sin(x) = 0', ['0', '10000pi']), 'more than 200');
+    throws(() => solved('sin(x) = 0', ['1', '0']), 'starts after it ends');
+  });
+  test('an inequality on an interval: a sign chart between its ends, trig too', () => {
+    equal(solved('cos(x) - sin(x) > 0', ['0', '2pi']).intervals, '[0, π/4) ∪ (5π/4, 2π]');
+    equal(solved('-sin(x) - cos(x) > 0', ['0', '2pi']).intervals, '(3π/4, 7π/4)');
+    equal(solved('x^3 - 3x ≥ 0', ['0', '3']).intervals, '{0} ∪ [sqrt(3), 3]');
+    equal(solved('x^2 - 1 < 0', ['0', '3']).intervals, '[0, 1)');
+    equal(solved('cos(x) > 2', ['0', '2pi']).intervals, '∅');
+    equal(solved('sin(x) > 0').text, 'no exact solution found for x');              // no interval: as before
+  });
+  test("f' and f'' of a course's functions: critical points, increasing, inflection, concave up", () => {
+    const study = (f, interval) => {
+      const d1 = cas.diff(f, 'x').result, d2 = cas.diff(d1, 'x').result;
+      const o = interval ? { interval } : {};
+      return [cas.solve(cas.format(d1) + ' = 0', 'x', o).text, cas.solve(cas.format(d1) + ' > 0', 'x', o).intervals,
+        cas.solve(cas.format(d2) + ' = 0', 'x', o).text, cas.solve(cas.format(d2) + ' > 0', 'x', o).intervals];
+    };
+    deepEqual(study('x e^x'), ['x = -1', '(-1, ∞)', 'x = -2', '(-2, ∞)']);
+    deepEqual(study('x^2 e^(-x)'), ['x = 0 or x = 2', '(0, 2)', 'x = -sqrt(2) + 2 or x = sqrt(2) + 2', '(-∞, -sqrt(2) + 2) ∪ (sqrt(2) + 2, ∞)']);
+    deepEqual(study('(x^2 - 1)/(x^2 + 1)'), ['x = 0', '(0, ∞)', 'x = -sqrt(3)/3 or x = sqrt(3)/3', '(-sqrt(3)/3, sqrt(3)/3)']);
+    deepEqual(study('sin(x) + cos(x)', ['0', '2pi']), ['x = π/4 or x = 5π/4', '[0, π/4) ∪ (5π/4, 2π]', 'x = 3π/4 or x = 7π/4', '(3π/4, 7π/4)']);
+    deepEqual(study('x - 2 sin(x)', ['0', '2pi']), ['x = π/3 or x = 5π/3', '(π/3, 5π/3)', 'x = 0 or x = π or x = 2π', '(0, π)']);
+  });
+});

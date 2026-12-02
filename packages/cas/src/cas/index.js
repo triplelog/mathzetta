@@ -68,6 +68,10 @@ export const MESSAGES = {
   'solve.reject': '{value} is not a solution: {reason}.',
   'solve.always': 'This is true for every {v}.',
   'solve.never': 'This is never true, so there is no solution.',
+  'solve.interval': 'In the interval from {lo} to {hi}, that is {count} answer(s): each one, and the same plus or minus a whole number of periods.',
+  'solve.never-zero': '{f} is never 0, so the rest must be: divide both sides by it.',
+  'solve.sin-cos': 'Divide both sides by cos({u}): sine over cosine is the tangent.',
+  'solve.pythagorean': 'Write {from}² as 1 - {to}², so there is only {to}({u}).',
   'simplify.trig': 'Write it with sin and cos, use sin² + cos² = 1 and the double-angle formulas, and cancel.',
   // the same step (id simplify.trig), worded by which identity did the work
   'simplify.trig.sin-cos': 'Write tan, sec, csc and cot with sin and cos, and cancel.',
@@ -361,8 +365,10 @@ class CAS {
       const digits = typeof options.approximate === 'number' ? options.approximate : 15;
       solutions = solutions.map((n) => approximateParts(n, { digits }));
     }
-    const eqs = solutions.map((n) => op('=', [sym(variable), n]));
-    const result = eqs.length ? eqs.reduce((acc, e) => (acc ? op('|', [acc, e]) : e), null) : null;
+    const line = (xs) => (xs.length ? xs.map((n) => op('=', [sym(variable), n])).reduce((acc, e) => (acc ? op('|', [acc, e]) : e), null) : null);
+    const eqs = (s.base ?? solutions).map((n) => op('=', [sym(variable), n]));
+    // on an interval the chain ends first at the answers of one period (`base`), then lists those in the interval
+    const result = line(s.base ?? solutions);
     // each branch's steps as steps of the whole "… or …" line; the last line is the answer, in the answer's order
     const chain = asChain(s.steps, start, { parse, replaceAt });
     const branches = (n) => (isOp(n) && n.op === '|' ? n.args.flatMap(branches) : [n.s]);
@@ -378,13 +384,19 @@ class CAS {
         if (answers.length >= eqs.length && answers.every((e) => isOp(e) && e.op === '=' && e.args[0].s === variable)) chain.push(this.step('normal', 'Work out and collect', ['tidy', 'arithmetic'], end, result));
       }
     }
+    const final = s.base ? line(solutions) : result;
+    if (s.base && result && !options.approximate) {
+      const from = chain.length ? parse(chain[chain.length - 1].to) : result;
+      if (!final || final.s !== from.s) chain.push(this.step('solve.interval', 'The answers in the interval', ['interval'], from, final ?? from, { lo: s.interval[0], hi: s.interval[1], v: sym(variable), count: String(solutions.length) }));
+    }
     s.steps = chain;
     return {
-      solutions, result, variable,
-      text: s.always ? `true for every ${variable}` : result ? this.format(result) : s.unsolved.length ? `no exact solution found for ${variable}` : 'no solution',
+      solutions, result: final, variable,
+      text: s.always ? `true for every ${variable}` : final ? this.format(final) : s.unsolved.length ? `no exact solution found for ${variable}` : 'no solution',
       unsolved: s.unsolved.filter((e) => !e.always), always: s.always,
       // a trig equation: `solutions` are those of one period; they repeat every `period` (null: not evenly, or the branches differ)
       periodic: Boolean(s.periodic), period: s.period ?? null,
+      ...(s.interval ? { interval: s.interval } : {}),
       steps: selectSteps(s.steps, stepOptions(options.steps)),
     };
   }
@@ -394,7 +406,7 @@ class CAS {
    * ('(-∞, -2) ∪ (2, ∞)'); pieces: { lo, hi, loClosed, hiClosed } with null for an end at infinity.
    */
   inequality(start, variable, options) {
-    const s = solveInequality(this, start, variable);
+    const s = solveInequality(this, start, variable, options);
     const base = { solutions: [], variable, unsolved: [], always: false, steps: selectSteps(s.steps, stepOptions(options.steps)) };
     if (!s.pieces) return { ...base, pieces: null, intervals: '', result: null, unsolved: [start], text: `no exact solution found for ${variable}` };
     const x = sym(variable);

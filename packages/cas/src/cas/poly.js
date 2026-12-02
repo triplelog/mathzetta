@@ -250,7 +250,13 @@ function factorSum(s) {
   if (leadingSign(s) < 0) common = common.neg();
   const shared = [];
   for (const f of parts[0].fs) {
-    if (!isN(f.e) || f.e.q.sign <= 0) continue;
+    // a power with a symbolic exponent (e^x, 2^(x + 1)) is shared when every term has it with that same exponent
+    if (!isN(f.e)) {
+      const k = keyOf(f.b), ke = keyOf(f.e);
+      if (parts.slice(1).every((p) => p.fs.some((h) => keyOf(h.b) === k && keyOf(h.e) === ke))) shared.push({ base: f.b, exp: f.e });
+      continue;
+    }
+    if (f.e.q.sign <= 0) continue;
     let min = f.e.q;
     const k = keyOf(f.b);
     let everywhere = true;
