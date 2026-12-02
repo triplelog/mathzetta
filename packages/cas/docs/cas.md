@@ -170,15 +170,20 @@ at ±∞, an absolute value is opened by the sign of what is inside (step
 `limit.abs`): the limit of |x|/x from the left is that of −x/x.
 
 ```js
-cas.diff(f, 'x', { steps: true })        // every step, explained (default)
+cas.diff(f, 'x', { steps: true })        // every step, explained (default: 'normal')
 cas.diff(f, 'x', { steps: 'brief' })     // just the steps that carry the idea
+cas.solve(eq, 'x', { steps: 'full' })    // every step written out: 2x + 3 - 3 = 7 - 3, then 2x = 4 …
 cas.diff(f, 'x', { steps: false })       // none
 cas.diff(f, 'x', { steps: { show: ['chain', 'product'], hide: ['tidy'], explain: ['chain'] } })
 ```
 
 - `show` (default `'all'`) and `hide` take rule ids and tags; `detail` is a preset
-  for `hide`: `full` (nothing), `normal` (rules tagged `hidden`), `brief` (also
-  `tidy`, `identity`, `value`, `split`, `base`, `arithmetic`).
+  for `hide`: `full` (nothing), `normal` (tagged `hidden` or `detail`), `brief` (also
+  `minor` — the sum rule, constants, d/dx x, moving terms, two cases — `tidy`,
+  `arithmetic`, `value`). `full` also writes out what the others do in passing: d/dx x = 1
+  as a step, a tidy line as the numbers then the like terms (`normal.numbers`,
+  `normal.collect`), and an equation step as the same done to both sides then each side
+  worked out (`solve.both-*`, `solve.each-side`). Every level gives the same answer.
 - `explain`: `true`, `false`, or the ids/tags whose explanations to keep.
 - A hidden step is folded into the next shown one (which lists it in `also`),
   so each shown step starts where the previous one ended.
