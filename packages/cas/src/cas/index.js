@@ -212,6 +212,11 @@ class CAS {
    * 7 - 3), then each side worked out (2x = 4). Left as it is when it was not one thing done to both sides.
    */
   splitBothSides(step) {
+    // anything this can't write out (a side that is 0 divided by 0 …) stays the one step it was
+    try { return this.bothSides(step); } catch { return [step]; }
+  }
+
+  bothSides(step) {
     let whole, wholeTo;
     try { whole = parse(step.from); wholeTo = parse(step.to); } catch { return [step]; }
     // a step on one branch of "… or …" works on the equation at its path
@@ -246,7 +251,10 @@ class CAS {
       });
     } else {
       const by = canon(op('/', [L, L2]));
-      if (keyOf(by) !== keyOf(canon(op('/', [R, R2]))) || freeSymbols(by).size) return [step];
+      // the right sides agree with that: 0 and 0 (2/(3∛x) = 0 → 1/∛x = 0), or in the same ratio
+      const zero = (n) => { const c = canon(n); return isN(c) && c.q.isZero; };
+      const agree = zero(R) && zero(R2) ? true : !zero(R2) && keyOf(by) === keyOf(canon(op('/', [R, R2])));
+      if (!agree || freeSymbols(by).size || (isN(by) && by.q.isZero)) return [step];
       // dividing by a fraction 1/k is multiplying by k
       const times = isN(by) && !by.q.isInteger && (by.q.n === 1n || by.q.n === -1n);
       const t = display(times ? div(canon(sym('1')), by) : by);

@@ -1054,6 +1054,8 @@ suite('cas: three levels of detail', () => {
     // d/dx x = 1 on its own
     assert(cas.diff('x^2 sin(x)', 'x', { steps: 'full' }).steps.length > cas.diff('x^2 sin(x)', 'x').steps.length);
     for (const r of [q, cas.solve('3(x - 2) + 4 = 2x + 2*3', 'x', { steps: 'full' }), cas.solve('2sin(x) - 1 = 0', 'x', { steps: 'full' })]) assert(chain(r.steps));
+    // a side that is 0 on both lines: divided all the same, no division by zero (2/(3∛x) = 0)
+    equal(cas.solve('2/(3 root(3, x)) = 0', 'x', { steps: 'full' }).text, 'no solution');
   });
   test('every level gives the same answer', () => {
     for (const [f, call] of [['x^2 - 5x + 6 = 0', (d) => cas.solve('x^2 - 5x + 6 = 0', 'x', { steps: d })], ['int', (d) => cas.integrate('1/(x^2-1)', 'x', { steps: d })],
