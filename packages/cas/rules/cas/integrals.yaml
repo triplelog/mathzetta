@@ -17,7 +17,7 @@ rules:
     pattern: u w + v 2 int
     output: u v 2 int w v 2 int +
     explain: "Integrate {u} and {w} separately, and add."
-    tags: [split]
+    tags: [split, minor]
 
   - id: i-difference
     name: Difference rule
@@ -25,7 +25,7 @@ rules:
     pattern: u w - v 2 int
     output: u v 2 int w v 2 int -
     explain: "Integrate {u} and {w} separately, and subtract."
-    tags: [split]
+    tags: [split, minor]
 
   - id: i-negate
     name: A minus sign
@@ -33,7 +33,7 @@ rules:
     pattern: u neg v 2 int
     output: u v 2 int neg
     explain: "The minus sign comes out of the integral."
-    tags: [split]
+    tags: [split, minor]
 
   - id: i-constant-multiple
     name: Constant multiple

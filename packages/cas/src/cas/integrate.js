@@ -74,7 +74,7 @@ function strategy(cas, node, depth) {
   const content = numberInside(x, v);
   if (content) {
     const next = op('*', [display(N(content.c)), integral(display(content.rest), w)]);
-    return { node: next, steps: [cas.step('integrate.constant', 'Take the number out', ['split'], node, next, { c: display(N(content.c)) })] };
+    return { node: next, steps: [cas.step('integrate.constant', 'Take the number out', ['split', 'minor'], node, next, { c: display(N(content.c)) })] };
   }
   // fractions inside a fraction, or factors to cancel: one canceled fraction first, when that is shorter
   const canceled = cancel(x);

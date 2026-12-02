@@ -6,6 +6,19 @@ Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@math
 
 Not published yet. What a derivative gives, solved: f′ = 0 and f′ > 0 for the functions a calculus course uses.
 
+- **The three levels of detail mean something now** (`steps: 'brief' | 'normal' | 'full'`).
+  - `brief` keeps the steps that carry the idea and folds the rest into them: the product, quotient and chain
+    rules and each function's derivative stay; the sum rule, constants, d/dx x = 1, taking a number out of an
+    integral, moving terms and splitting into cases go (rules and steps tagged `minor`), and so do tidying and
+    known values. It no longer hides identities or factoring (sin² + cos² = 1 was left with no step at all), nor the
+    product rule (it hid every step tagged `split`).
+  - `full` writes out what the others do in passing: d/dx x = 1 as its own step; a line worked out and collected
+    as two (`normal.numbers`, then `normal.collect` — "Multiply out the brackets and collect like terms" when it
+    did); and an equation step as the same done to both sides, then each side worked out (`solve.both-subtract`,
+    `-add`, `-divide`, `-multiply`, `solve.each-side`): 2x + 3 = 7 → 2x + 3 - 3 = 7 - 3 → 2x = 4 → 2x/2 = 4/2 → x = 2,
+    moving one term at a time, inside "… or …" branches too.
+  - `normal` hides what is tagged `detail` (nothing in the shipped rules yet). Every level gives the same answer.
+
 - **A shared power with a symbolic exponent is factored out:** `factor('x e^x + e^x')` is e^x·(x + 1) (it was left
   alone), 2^x likewise.
 - **A factor that is never 0 is divided away** (any power of a positive number: e^x, 2^(x + 1)), with the step

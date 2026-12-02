@@ -1020,3 +1020,46 @@ suite('cas: solving what derivatives give', () => {
     deepEqual(study('x - 2 sin(x)', ['0', '2pi']), ['x = π/3 or x = 5π/3', '(π/3, 5π/3)', 'x = 0 or x = π or x = 2π', '(0, π)']);
   });
 });
+
+// Detail levels (0.3.5): brief keeps the steps that carry the idea, normal is the default, full writes out what the
+// others do in passing — d/dx x = 1, the numbers before the like terms, the same done to both sides of an equation.
+suite('cas: three levels of detail', () => {
+  const chain = (steps) => steps.every((s, i) => i === 0 || s.from === steps[i - 1].to);
+  const ids = (r) => r.steps.map((s) => s.id);
+  const at = (f, d) => f(d);
+  test('brief keeps the product rule and leaves out the sum rule and constants', () => {
+    const d = (detail) => cas.diff('sqrt(x^2+1) ln(x)', 'x', { steps: detail });
+    deepEqual(ids(d('brief')), ['d-product', 'd-sqrt', 'd-ln', 'd-power-of-variable']);
+    assert(ids(d('normal')).includes('d-sum') && ids(d('normal')).includes('d-constant'));
+    equal(d('brief').text, d('normal').text);
+    assert(chain(d('brief').steps));
+    deepEqual(ids(cas.diff('3x^4 - 2x + 7', 'x', { steps: 'brief' })).length, 1);
+  });
+  test('brief keeps an identity (sin² + cos² = 1 is the whole point) and the factoring', () => {
+    assert(cas.simplify('sin(x)^2 + cos(x)^2', { steps: 'brief' }).steps.length >= 1);
+    deepEqual(ids(cas.solve('x^2 - 5x + 6 = 0', 'x', { steps: 'brief' })), ['solve.factor', 'solve.zero-product']);
+    deepEqual(ids(cas.solve('2x + 3 = 7', 'x', { steps: 'brief' })), []);          // moving terms: nothing to see
+  });
+  test('full writes out what the others do in passing', () => {
+    deepEqual(ids(cas.solve('2x + 3 = 7', 'x', { steps: 'full' })), ['solve.both-subtract', 'solve.each-side', 'solve.both-divide', 'solve.each-side']);
+    deepEqual(cas.solve('2x + 3 = 7', 'x', { steps: 'full' }).steps.map((s) => s.explanation), ['Subtract 3 from both sides.', 'Work out each side.', 'Divide both sides by 2.', 'Work out each side.']);
+    // one term at a time: the unknown's first
+    deepEqual(cas.solve('3x - 6 = 2x + 5', 'x', { steps: 'full' }).steps.filter((s) => s.id.startsWith('solve.both')).map((s) => s.explanation), ['Subtract 2x from both sides.', 'Add 6 to both sides.']);
+    // inside "… or …" too
+    const q = cas.solve('x^2 - 5x + 6 = 0', 'x', { steps: 'full' });
+    deepEqual(ids(q).filter((id) => id.startsWith('solve.both')), ['solve.both-add', 'solve.both-add']);
+    // the numbers, then the like terms
+    deepEqual(ids(cas.simplify('2*3x + 4x - 1 + 5', { steps: 'full' })), ['normal.numbers', 'normal.collect']);
+    equal(cas.solve('3(x - 2) + 4 = 2x + 2*3', 'x', { steps: 'full' }).steps[1].explanation, 'Multiply out the brackets and collect like terms.');
+    // d/dx x = 1 on its own
+    assert(cas.diff('x^2 sin(x)', 'x', { steps: 'full' }).steps.length > cas.diff('x^2 sin(x)', 'x').steps.length);
+    for (const r of [q, cas.solve('3(x - 2) + 4 = 2x + 2*3', 'x', { steps: 'full' }), cas.solve('2sin(x) - 1 = 0', 'x', { steps: 'full' })]) assert(chain(r.steps));
+  });
+  test('every level gives the same answer', () => {
+    for (const [f, call] of [['x^2 - 5x + 6 = 0', (d) => cas.solve('x^2 - 5x + 6 = 0', 'x', { steps: d })], ['int', (d) => cas.integrate('1/(x^2-1)', 'x', { steps: d })],
+      ['lim', (d) => cas.limit('(1 + 1/x)^x', 'x', 'infinity', { steps: d })], ['simp', (d) => cas.simplify('2*3x + 4x - 1 + 5', { steps: d })]]) {
+      equal(new Set(['brief', 'normal', 'full'].map((d) => at(call, d).text)).size, 1, f);
+    }
+  });
+});
+

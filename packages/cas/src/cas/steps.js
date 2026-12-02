@@ -2,7 +2,10 @@
 //
 //   steps: false                      no steps (fastest)
 //   steps: true                       every step, explained (the default)
-//   steps: 'brief'                    only the steps that carry the idea (see DETAIL)
+//   steps: 'brief'                    only the steps that carry the idea (see DETAIL): the product rule, not the sum
+//                                     rule; the substitution, not taking a number out; arithmetic folded in
+//   steps: 'full'                     every step: d/dx x = 1 on its own, and a line of arithmetic and collecting
+//                                     like terms as two (the numbers worked out first)
 //   steps: { show, hide, explain, detail }
 //     show:    'all' or a list of rule ids and tags      steps to keep
 //     hide:    a list of rule ids and tags                steps to fold away (after show)
@@ -14,11 +17,14 @@
 // step is the `to` of the one before). A shown step that absorbed hidden ones
 // lists them in `also`.
 
-/** Tags each detail level hides. Rules tag themselves (see rules/cas/*.yaml). */
+/**
+ * Tags each detail level hides. Rules tag themselves (see rules/*.yaml): `minor` is a step a quick solution leaves
+ * out (the sum rule, a constant's derivative, moving terms); `detail` one only the full level shows.
+ */
 export const DETAIL = {
   full: [],
-  normal: ['hidden'],
-  brief: ['hidden', 'tidy', 'identity', 'value', 'split', 'base', 'arithmetic'],
+  normal: ['hidden', 'detail'],
+  brief: ['hidden', 'detail', 'minor', 'tidy', 'arithmetic', 'value'],
 };
 
 const matches = (step, list) => list === 'all' || list === '*' || (Array.isArray(list) && list.some((x) => x === step.id || step.tags?.includes(x)));
@@ -26,10 +32,10 @@ const matches = (step, list) => list === 'all' || list === '*' || (Array.isArray
 /** Normalize the `steps` option. */
 export function stepOptions(option) {
   if (option === false) return null;
-  if (option === undefined || option === true) return { show: 'all', hide: DETAIL.normal, explain: true };
+  if (option === undefined || option === true) return { show: 'all', hide: DETAIL.normal, explain: true, detail: 'normal' };
   if (typeof option === 'string') {
     if (!DETAIL[option]) throw new Error(`steps: "${option}" is not one of ${Object.keys(DETAIL).join(', ')}`);
-    return { show: 'all', hide: DETAIL[option], explain: true };
+    return { show: 'all', hide: DETAIL[option], explain: true, detail: option };
   }
   const detail = option.detail ?? 'normal';
   if (!DETAIL[detail]) throw new Error(`steps.detail: "${detail}" is not one of ${Object.keys(DETAIL).join(', ')}`);
@@ -37,6 +43,7 @@ export function stepOptions(option) {
     show: option.show ?? 'all',
     hide: [...DETAIL[detail], ...(option.hide ?? [])],
     explain: option.explain ?? true,
+    detail,
   };
 }
 
@@ -70,7 +77,9 @@ function foldVariableDerivatives(raw) {
 
 export function selectSteps(raw, options) {
   if (!options) return [];
-  raw = foldVariableDerivatives(raw);
+  // the full level shows what the others do in passing: d/dx x = 1 as a step, a tidy line as two (options.split)
+  if (options.detail === 'full') raw = options.split ? raw.flatMap(options.split) : raw;
+  else raw = foldVariableDerivatives(raw);
   const out = [];
   let pending = null;   // hidden steps not yet folded into a shown one
   for (const step of raw) {

@@ -160,7 +160,7 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
   // more than one answer written as ± or "or": split them
   const split = splitAnswers(equation);
   if (split.length > 1) {
-    record('solve.split', 'Two cases', ['split'], equation, split.reduce((acc, e) => (acc ? op('|', [acc, e]) : e), null));
+    record('solve.split', 'Two cases', ['split', 'minor'], equation, split.reduce((acc, e) => (acc ? op('|', [acc, e]) : e), null));
     for (const e of split) solveBranch(cas, e, v, options, record, found, unsolved, depth + 1);
     return;
   }
@@ -192,7 +192,7 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
     const cs = coefficients(E, v);
     if (cs && [...cs.values()].every((c) => !mentions(c, v)) && Math.max(...cs.keys()) >= 2) {
       const zero = eq(display(E), ZERO_NODE);
-      if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move'], equation, zero, { v });
+      if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move', 'minor'], equation, zero, { v });
       return solvePolynomial(cas, E, cs, v, options, record, found, unsolved, depth, zero);
     }
   }
@@ -202,7 +202,7 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
   const zero = eq(display(E), ZERO_NODE);
   const cs = coefficients(E, v);
   if (cs && [...cs.values()].every((c) => !mentions(c, v)) && Math.max(...cs.keys()) >= 2) {
-    if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move'], equation, zero, { v });
+    if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move', 'minor'], equation, zero, { v });
     return solvePolynomial(cas, E, cs, v, options, record, found, unsolved, depth, zero);
   }
   // the unknown to the first power in several terms, with letters or π beside it (a·x + b·x = c): collect them
@@ -211,7 +211,7 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
     const D1 = mul([a, canon(sym(v))]);
     const F1 = neg(cs.get(0) ?? N(Q.ZERO));
     const collected = eq(display(D1), display(F1));
-    record('solve.collect', 'Collect the terms', ['move'], equation, collected, { v, a: display(a) });
+    record('solve.collect', 'Collect the terms', ['move', 'minor'], equation, collected, { v, a: display(a) });
     return isolate(cas, collected, D1, F1, v, options, record, found, unsolved, depth);
   }
   // a product is 0 when a factor is
@@ -219,7 +219,7 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
   const vFactors = f.factors.filter((g) => (mentions(g.base, v) || mentions(g.exp, v)) && !(isN(g.exp) && g.exp.q.sign < 0));
   if (vFactors.length >= 2 || (vFactors.length === 1 && f.factors.length > 1)) {
     const factored = eq(drawFactored(f), ZERO_NODE);
-    if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move'], equation, zero, { v });
+    if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move', 'minor'], equation, zero, { v });
     if (factored.s !== zero.s) record('solve.factor', 'Factor', ['factor'], zero, factored, {});
     // e^x (any power of a positive number) is never 0: divide it away, the rest must be 0
     const never = vFactors.filter((g) => neverZero(powFactor(g.base, g.exp)));
@@ -252,14 +252,14 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
   const linear = sinCosLinear(E, v);
   if (linear) {
     const next = eq(op('tan', [linear.u]), display(neg(div(linear.b, linear.a))));
-    if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move'], equation, zero, { v });
+    if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move', 'minor'], equation, zero, { v });
     record('solve.sin-cos', 'Divide by the cosine', ['trig'], zero, next, { u: linear.u });
     return solveBranch(cas, next, v, options, record, found, unsolved, depth + 1);
   }
   // sin u and even powers of cos u (or the other way round): cos² u = 1 - sin² u makes it one function
   const one = pythagorean(E, v);
   if (one) {
-    if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move'], equation, zero, { v });
+    if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move', 'minor'], equation, zero, { v });
     record('solve.pythagorean', 'Use sin² + cos² = 1', ['trig'], zero, eq(display(one.E), ZERO_NODE), { u: one.u, from: sym(one.from), to: sym(one.to), fromName: sym(one.from === 'sin' ? 'sine' : 'cosine'), toName: sym(one.to === 'sin' ? 'sine' : 'cosine') });
     return solveBranch(cas, eq(display(one.E), ZERO_NODE), v, options, record, found, unsolved, depth + 1);
   }
@@ -284,7 +284,7 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
 /** One term D with the unknown, = F: divide by its constant factors, then undo its outer function. */
 function isolate(cas, equation, D, F, v, options, record, found, unsolved, depth) {
   let current = eq(display(D), display(F));
-  if (current.s !== equation.s) record('solve.move', 'Move the terms', ['move'], equation, current, { v });
+  if (current.s !== equation.s) record('solve.move', 'Move the terms', ['move', 'minor'], equation, current, { v });
   // divide by everything that doesn't mention the unknown
   const { coef, rest } = splitCoef(D);
   const parts = rest ? factorsOf(rest) : [];
@@ -294,7 +294,7 @@ function isolate(cas, equation, D, F, v, options, record, found, unsolved, depth
     const next = eq(display(g), display(div(F, constant)));
     // x/2 = 3: multiply by 2 (rather than divide by 1/2)
     const byReciprocal = isN(constant) && !constant.q.isInteger && (constant.q.n === 1n || constant.q.n === -1n);
-    record(byReciprocal ? 'solve.multiply' : 'solve.divide', byReciprocal ? 'Multiply both sides' : 'Divide both sides', ['move'], current, next,
+    record(byReciprocal ? 'solve.multiply' : 'solve.divide', byReciprocal ? 'Multiply both sides' : 'Divide both sides', ['move', 'minor'], current, next,
       { by: display(byReciprocal ? N(constant.q.inv()) : constant), v });
     current = next;
   }

@@ -23,7 +23,7 @@ rules:
     output: "0"
     priority: 10
     explain: "{c} does not change when {v} changes, so its rate of change is 0."
-    tags: [base]
+    tags: [base, minor]
 
   - id: d-variable
     name: Derivative of the variable
@@ -34,7 +34,7 @@ rules:
     output: "1"
     priority: 10
     explain: "{v} changes exactly as fast as itself, so the rate is 1."
-    tags: [base]
+    tags: [base, minor]
 
   # ---- splitting a derivative into smaller ones ------------------------
   - id: d-sum
@@ -43,7 +43,7 @@ rules:
     pattern: u w + v der
     output: u v der w v der +
     explain: "Differentiate {u} and {w} separately, then add the two results."
-    tags: [split]
+    tags: [split, minor]
 
   - id: d-difference
     name: Difference rule
@@ -51,7 +51,7 @@ rules:
     pattern: u w - v der
     output: u v der w v der -
     explain: "Differentiate {u} and {w} separately, then subtract the second from the first."
-    tags: [split]
+    tags: [split, minor]
 
   - id: d-negate
     name: Derivative of a negative
@@ -59,7 +59,7 @@ rules:
     pattern: u neg v der
     output: u v der neg
     explain: "The minus sign just carries through to the derivative of {u}."
-    tags: [split]
+    tags: [split, minor]
 
   - id: d-constant-multiple
     name: Constant multiple rule
@@ -72,7 +72,7 @@ rules:
     output: c u v der *
     priority: 5
     explain: "{c} is only a scale factor, so it comes along unchanged while {u} is differentiated."
-    tags: [split]
+    tags: [split, minor]
 
   - id: d-constant-divisor
     name: Dividing by a constant
@@ -83,7 +83,7 @@ rules:
     output: u v der c /
     priority: 5
     explain: "Dividing by {c} is only a scale factor, so differentiate {u} and keep the division."
-    tags: [split]
+    tags: [split, minor]
 
   - id: d-product
     name: Product rule

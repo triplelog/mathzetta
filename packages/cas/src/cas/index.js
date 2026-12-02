@@ -21,8 +21,9 @@
 // picks which (see steps.js). The guide: docs/cas.md.
 
 import { parse, fromPostfix, op, sym, isOp, walk, nodeCount, replaceAt, exactNum } from '../expr.js';
-import { canon, display, normal, freeSymbols, add, neg, CasError, withComplex } from './form.js';
+import { canon, display, normal, freeSymbols, add, neg, div, isN, keyOf, termsOf as termsOfForm, CasError, withComplex } from './form.js';
 import { readRuleDocs, buildRuleSet, rewrite, codedStep } from './rules.js';
+import { foldNumeric } from '../apply.js';
 import { stepOptions, selectSteps, asChain, DETAIL } from './steps.js';
 import { expand as expandForm, factorForm, drawFactored, cancel as cancelForm, together as togetherForm } from './poly.js';
 import { solveEquation, solveLinearSystem, solveInequality, substitute as substituteNode } from './solve.js';
@@ -40,6 +41,14 @@ import { DEFAULT_RULES, COMPLEX_RULES } from './default-rules.js';
 /** How the CAS's own steps are worded. Override any of them with a `messages:` section in a rule file. */
 export const MESSAGES = {
   normal: 'Work out the numbers and collect like terms.',
+  'normal.numbers': 'Work out the numbers.',
+  'normal.collect': 'Collect like terms.',
+  'normal.expand-collect': 'Multiply out the brackets and collect like terms.',
+  'solve.both-add': 'Add {t} to both sides.',
+  'solve.both-subtract': 'Subtract {t} from both sides.',
+  'solve.both-divide': 'Divide both sides by {t}.',
+  'solve.both-multiply': 'Multiply both sides by {t}.',
+  'solve.each-side': 'Work out each side.',
   'simplify.cancel': 'Cancel the factors the top and bottom share.',
   'simplify.expand': 'Multiplying out gives something shorter.',
   'simplify.factor': 'Factoring gives something shorter.',
@@ -173,13 +182,88 @@ class CAS {
     return codedStep(id, name, tags, from, to, this.messages[wording] ?? this.messages[id] ?? '', values, this.format);
   }
 
+  /** The steps a call returns, at its detail level (options.steps). */
+  select(raw, option) {
+    const options = stepOptions(option);
+    if (options?.detail === 'full') options.split = (step) => this.splitTidy(step);
+    return selectSteps(raw, options);
+  }
+
+  /**
+   * A line worked out and collected in one step, as two: the numbers first (2·3x + 4 - 1 → 6x + 3), then the
+   * like terms. One step when only one of them changes anything.
+   */
+  splitTidy(step) {
+    if (['solve.move', 'solve.divide', 'solve.multiply'].includes(step.id)) return this.splitBothSides(step);
+    if (step.id !== 'normal') return [step];
+    let from, mid;
+    try { from = parse(step.from); mid = foldNumeric(from); } catch { return [step]; }
+    if (mid.s === from.s || mid.s === step.to) return [step];
+    return [
+      this.step('normal.numbers', 'Work out the numbers', ['arithmetic'], from, mid),
+      // brackets multiplied out on the way say so
+      { ...this.step('normal.collect', 'Collect like terms', ['tidy'], mid, parse(step.to), {},
+        walk(mid, 'pre').some(({ node: n }) => isOp(n) && n.op === '*' && n.args.some((a) => isOp(a) && (a.op === '+' || a.op === '-'))) ? 'normal.expand-collect' : 'normal.collect'), path: step.path },
+    ];
+  }
+
+  /**
+   * An equation step that moves terms or divides, as two: the same done to both sides, written out (2x + 3 - 3 =
+   * 7 - 3), then each side worked out (2x = 4). Left as it is when it was not one thing done to both sides.
+   */
+  splitBothSides(step) {
+    let whole, wholeTo;
+    try { whole = parse(step.from); wholeTo = parse(step.to); } catch { return [step]; }
+    // a step on one branch of "… or …" works on the equation at its path
+    const path = step.path ?? [];
+    const partAt = (n, p) => p.reduce((m, k) => m?.args?.[k], n);
+    const from = partAt(whole, path), to = partAt(wholeTo, path);
+    if (!from || !to || from.op !== '=' || to.op !== '=') return [step];
+    const put = (eq) => (path.length ? replaceAt(whole, path, eq) : eq);
+    const [L, R] = from.args, [L2, R2] = to.args;
+    const out = [];
+    let line = whole;   // the whole line so far
+    const add2 = (id, middle, next, t) => {
+      const m = put(middle);
+      out.push({ ...this.step(id, 'The same on both sides', ['move'], line, m, { t }), path });
+      line = put(next);
+      out.push({ ...this.step('solve.each-side', 'Work out each side', ['arithmetic'], m, line), path });
+    };
+    if (step.id === 'solve.move') {
+      const moved = canon(op('-', [L, L2]));
+      if (keyOf(moved) !== keyOf(canon(op('-', [R, R2]))) || (isN(moved) && moved.q.isZero)) return [step];
+      // one term at a time: the unknown's terms first (they come over to the left), then the numbers
+      const terms = termsOfForm(moved).sort((a, b) => Number(freeSymbols(b).size > 0) - Number(freeSymbols(a).size > 0));
+      let l = L, r = R;
+      terms.forEach((term, k) => {
+        const minus = isN(term) ? term.q.sign > 0 : !display(term).s.endsWith(' neg');
+        const t = display(minus ? term : neg(term));
+        const middle = op('=', [op(minus ? '-' : '+', [l, t]), op(minus ? '-' : '+', [r, t])]);
+        const last = k === terms.length - 1;
+        const next = last ? to : op('=', [normal(middle.args[0]), normal(middle.args[1])]);
+        add2(minus ? 'solve.both-subtract' : 'solve.both-add', middle, next, t);
+        [l, r] = next.args;
+      });
+    } else {
+      const by = canon(op('/', [L, L2]));
+      if (keyOf(by) !== keyOf(canon(op('/', [R, R2]))) || freeSymbols(by).size) return [step];
+      // dividing by a fraction 1/k is multiplying by k
+      const times = isN(by) && !by.q.isInteger && (by.q.n === 1n || by.q.n === -1n);
+      const t = display(times ? div(canon(sym('1')), by) : by);
+      add2(times ? 'solve.both-multiply' : 'solve.both-divide', op('=', [op(times ? '*' : '/', [L, t]), op(times ? '*' : '/', [R, t])]), to, t);
+    }
+    // the last line is the step's own
+    if (!out.length || out.at(-1).to !== step.to) return [step];
+    return out;
+  }
+
   result(node, raw, options, extra = {}) {
     let out = node;
     if (options.approximate && out) {
       const digits = typeof options.approximate === 'number' ? options.approximate : 15;
       out = approximateParts(out, { digits });
     }
-    return { result: out, text: out ? this.format(out) : '', steps: selectSteps(raw, stepOptions(options.steps)), ...extra };
+    return { result: out, text: out ? this.format(out) : '', steps: this.select(raw, options.steps), ...extra };
   }
 
   /** The variable: the one given, or the only unknown, or x. */
@@ -397,7 +481,7 @@ class CAS {
       // a trig equation: `solutions` are those of one period; they repeat every `period` (null: not evenly, or the branches differ)
       periodic: Boolean(s.periodic), period: s.period ?? null,
       ...(s.interval ? { interval: s.interval } : {}),
-      steps: selectSteps(s.steps, stepOptions(options.steps)),
+      steps: this.select(s.steps, options.steps),
     };
   }
 
@@ -407,7 +491,7 @@ class CAS {
    */
   inequality(start, variable, options) {
     const s = solveInequality(this, start, variable, options);
-    const base = { solutions: [], variable, unsolved: [], always: false, steps: selectSteps(s.steps, stepOptions(options.steps)) };
+    const base = { solutions: [], variable, unsolved: [], always: false, steps: this.select(s.steps, options.steps) };
     if (!s.pieces) return { ...base, pieces: null, intervals: '', result: null, unsolved: [start], text: `no exact solution found for ${variable}` };
     const x = sym(variable);
     const always = s.pieces.length === 1 && !s.pieces[0].lo && !s.pieces[0].hi;
@@ -477,7 +561,7 @@ class CAS {
     const s = solveLinearSystem(this, nodes, unknowns);
     const solution = s.solution ? Object.fromEntries([...s.solution].map(([k, n]) => [k, n])) : null;
     const text = s.status === 'one' ? unknowns.map((k) => `${k} = ${this.format(solution[k])}`).join(', ') : s.status === 'none' ? 'no solution' : 'infinitely many solutions';
-    return { solution, status: s.status, text, steps: selectSteps(s.steps, stepOptions(options.steps)) };
+    return { solution, status: s.status, text, steps: this.select(s.steps, options.steps) };
   }
 
   /** Put values in ({ x: 2 } or { x: 'y 1 +' }) and simplify. */
@@ -487,7 +571,7 @@ class CAS {
     for (const [k, v] of Object.entries(values)) node = substituteNode(node, k, typeof v === 'number' ? this.node(String(v)) : this.node(v));
     const r = this.simplify(node, options);
     const raw = [this.step('substitute', 'Substitute', ['substitute'], start, node)];
-    return { ...r, steps: [...selectSteps(raw, stepOptions(options.steps)), ...r.steps] };
+    return { ...r, steps: [...this.select(raw, options.steps), ...r.steps] };
   }
 
   /** Functions defined by rules (mode: define, e.g. sinc u → sin u / u) written out, so they have values. */
