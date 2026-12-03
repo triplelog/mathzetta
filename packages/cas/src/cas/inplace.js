@@ -109,6 +109,8 @@ export function rewriteInPlace(start, view, { fold = null, format, maxSteps = 20
 
 // ---- lines in the order of the line before ----------------------------------------------------------------------
 
+/** Operators that split over a sum, term by term (∫ (u + v) = ∫ u + ∫ v): their pieces keep the inside's order. */
+const SPLITS = new Set(['int', 'der', 'lim']);
 const isSum = (n) => isOp(n) && (n.op === '+' || n.op === '-');
 const isProduct = (n) => isOp(n) && n.op === '*';
 
@@ -160,7 +162,7 @@ export function alignTo(node, ref, { tidy = false } = {}) {
     return sumOf(placed.map(({ x, from }) => ({ sign: x.sign, node: alignTo(x.node, (from ?? (gone.length === 1 ? gone[0] : null))?.node, { tidy }) })));
   }
   // a sum that a rule made from what one operator held (∫ (u + v) dx → ∫ u dx + ∫ v dx): in the order of the inside
-  if (isSum(node) && isOp(ref) && !isSum(ref) && ref.args.length && isSum(ref.args[0])) {
+  if (isSum(node) && isOp(ref) && SPLITS.has(ref.op) && isSum(ref.args[0])) {
     const unwrap = (t) => (isOp(t.node) && t.node.op === ref.op ? termKey({ sign: t.sign, node: t.node.args[0] }) : termKey(t));
     const placed = inOrder(termsOfLine(node), termsOfLine(ref.args[0]), unwrap, termKey);
     return sumOf(placed.map(({ x }) => x));
@@ -208,7 +210,12 @@ export function alignLines(steps, start) {
     try {
       if (key(parse(step.from)) !== key(line)) from = parse(step.from);   // a step that starts afresh (a new branch)
       to = step.to === step.from ? from : alignTo(parse(step.to), from, { tidy: tidies(step) });
-    } catch { line = null; return step; }
+    } catch (e) {
+      // a line that does not read back is left as the CAS wrote it; a mistake in this code is not hidden
+      if (e instanceof ReferenceError || e instanceof TypeError) throw e;
+      line = null;
+      return step;
+    }
     // a step that changes nothing to see once its line keeps the order of the one before (terms only reordered)
     if (to.s === from.s && step.to !== step.from && tidies(step)) return null;
     line = to;
