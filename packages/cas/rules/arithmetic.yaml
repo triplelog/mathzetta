@@ -18,7 +18,7 @@ rules:
     output: a b +
     fold: true
     explain: "{a} + {b} = {result}."
-    tags: [fold]
+    tags: [fold, minor]
 
   - id: fold-subtract
     name: Work it out
@@ -29,7 +29,7 @@ rules:
     output: a b -
     fold: true
     explain: "{a} - {b} = {result}."
-    tags: [fold]
+    tags: [fold, minor]
 
   - id: fold-multiply
     name: Work it out
@@ -40,7 +40,7 @@ rules:
     output: a b *
     fold: true
     explain: "{a} x {b} = {result}."
-    tags: [fold]
+    tags: [fold, minor]
 
   - id: fold-divide
     name: Work it out
@@ -51,7 +51,7 @@ rules:
     output: a b /
     fold: true
     explain: "{a} / {b} = {result}."
-    tags: [fold]
+    tags: [fold, minor]
 
   - id: fold-negate
     name: Work it out
@@ -61,7 +61,7 @@ rules:
     output: a neg
     fold: true
     explain: "The opposite of {a} is {result}."
-    tags: [fold]
+    tags: [fold, minor]
 
   # ---- identities ------------------------------------------------------
   - id: add-zero
@@ -70,14 +70,14 @@ rules:
     commutative: true
     output: a
     explain: "Adding 0 changes nothing, so this is just {a}."
-    tags: [identity]
+    tags: [identity, minor]
 
   - id: subtract-zero
     name: Subtracting zero
     pattern: a 0 -
     output: a
     explain: "Taking away 0 changes nothing, so this is just {a}."
-    tags: [identity]
+    tags: [identity, minor]
 
   - id: multiply-one
     name: Multiplying by one
@@ -85,14 +85,14 @@ rules:
     commutative: true
     output: a
     explain: "Multiplying by 1 changes nothing, so this is just {a}."
-    tags: [identity]
+    tags: [identity, minor]
 
   - id: divide-one
     name: Dividing by one
     pattern: a 1 /
     output: a
     explain: "Dividing by 1 changes nothing, so this is just {a}."
-    tags: [identity]
+    tags: [identity, minor]
 
   - id: multiply-zero
     name: Multiplying by zero
@@ -100,7 +100,7 @@ rules:
     commutative: true
     output: "0"
     explain: "Anything times 0 is 0."
-    tags: [identity]
+    tags: [identity, minor]
 
   - id: zero-divided
     name: Zero divided by something
@@ -109,21 +109,21 @@ rules:
       a: [isNotZeroLiteral]
     output: "0"
     explain: "0 shared into any number of parts is still 0."
-    tags: [identity]
+    tags: [identity, minor]
 
   - id: power-of-one
     name: Power of one
     pattern: a 1 ^
     output: a
     explain: "{a} to the first power is just {a}."
-    tags: [identity]
+    tags: [identity, minor]
 
   - id: ln-of-e
     name: Log of e
     pattern: =e ln
     output: "1"
     explain: "The natural log of e is 1."
-    tags: [identity]
+    tags: [identity, minor]
 
   - id: power-of-zero
     name: Power of zero
@@ -132,7 +132,7 @@ rules:
       a: [isNotZeroLiteral]
     output: "1"
     explain: "Anything (except 0) raised to the power 0 is 1."
-    tags: [identity]
+    tags: [identity, minor]
 
   # (x^2)^2 shows up when the chain rule meets a power: (x²)² → x⁴
   - id: power-of-power
@@ -144,7 +144,7 @@ rules:
     output: a m n * ^
     fold: true
     explain: "A power of a power multiplies the exponents: {m} times {n} is {result}."
-    tags: [collect]
+    tags: [collect, minor]
 
   # ---- cancellation ----------------------------------------------------
   - id: subtract-self
@@ -176,7 +176,7 @@ rules:
     commutative: true
     output: a neg
     explain: "Multiplying by -1 just flips the sign of {a}."
-    tags: [sign]
+    tags: [sign, minor]
 
   # ---- collecting terms ------------------------------------------------
   - id: add-self
@@ -184,7 +184,7 @@ rules:
     pattern: a a +
     output: a 2 *
     explain: "{a} plus another {a} is two of them."
-    tags: [collect]
+    tags: [collect, minor]
 
   # Numbers separated by a nested multiplication cannot reach each other
   # otherwise, so 3*(2*x) would sit there unfinished. Differentiation produces
@@ -199,7 +199,7 @@ rules:
     output: a b * c *
     fold: true
     explain: "{a} and {b} are both numbers, so multiply them together first."
-    tags: [collect]
+    tags: [collect, minor]
 
   - id: collect-like-terms
     name: Collect like terms
@@ -213,7 +213,7 @@ rules:
     output: x m n + *
     fold: true
     explain: "{m} lots of {x} plus {n} lots of {x} makes {result}."
-    tags: [collect]
+    tags: [collect, minor]
 
   - id: distribute
     name: Distribute over a sum

@@ -174,7 +174,8 @@ suite('cas: systems, substitution, equivalence', () => {
     equal(names('sin(x)').join(', '), 'Derivative of sine');
     equal(cas.diff('sin(x)', 'x', { steps: true }).steps[0].to, 'x cos');
     equal(cas.diff('sin(x)', 'x', { steps: true }).steps[0].explanation, 'Sine differentiates to cosine, times the derivative of x, which is 1.');
-    equal(names('sin(3x)').join(', '), 'Derivative of sine, Constant multiple rule');
+    // worked in place, the 3 lands after cos(3x); the tidying puts it in front
+    equal(names('sin(3x)').join(', '), 'Derivative of sine, Constant multiple rule, Work out and collect');
     for (const f of ['e^x', 'ln(x)', 'x^2 sin(x)', 'cos(x)^2']) assert(!names(f).includes('Derivative of the variable'), f);
     equal(names('x').join(', '), 'Derivative of the variable', 'd/dx x alone is still its own step');
   });
@@ -223,7 +224,8 @@ suite('cas: steps', () => {
     for (const option of [true, 'brief', 'full', { hide: ['split'] }, { show: ['chain'] }]) {
       const list = steps(option);
       for (let i = 1; i < list.length; i++) equal(list[i].from, list[i - 1].to, JSON.stringify(option));
-      if (list.length) equal(list[list.length - 1].to, cas.diff('x^2 sin(3x)', 'x', { steps: false }).result.s);
+      // the last line is the answer, in the steps' own order (terms stay where they were written)
+      if (list.length) equal(cas.normal(parse(list[list.length - 1].to)).s, cas.diff('x^2 sin(3x)', 'x', { steps: false }).result.s);
     }
   });
   test('steps: false gives none', () => equal(steps(false).length, 0));
@@ -747,7 +749,7 @@ suite('cas: steps are a chain, and the answers a board can show', () => {
       '\\int_0^1 (2x + 1)^2 dx', '\\int_0^1 e^(2x) dx', '(1 + 1/x)/(1 - 1/x)']) {
       const r = cas.integrate(f);
       assert(chain(r.steps), `${f}: ${r.steps.map((s) => `${shown(s.from)} → ${shown(s.to)}`).join(' | ')}`);
-      equal(r.steps[r.steps.length - 1].to, r.result.s, f);
+      equal(cas.normal(parse(r.steps[r.steps.length - 1].to)).s, cas.normal(r.result).s, f);
     }
   });
 
@@ -1029,7 +1031,8 @@ suite('cas: three levels of detail', () => {
   const at = (f, d) => f(d);
   test('brief keeps the product rule and leaves out the sum rule and constants', () => {
     const d = (detail) => cas.diff('sqrt(x^2+1) ln(x)', 'x', { steps: detail });
-    deepEqual(ids(d('brief')), ['d-product', 'd-sqrt', 'd-ln', 'd-power-of-variable']);
+    // in reading order: the square root's inside before the log
+    deepEqual(ids(d('brief')), ['d-product', 'd-sqrt', 'd-power-of-variable', 'd-ln']);
     assert(ids(d('normal')).includes('d-sum') && ids(d('normal')).includes('d-constant'));
     equal(d('brief').text, d('normal').text);
     assert(chain(d('brief').steps));

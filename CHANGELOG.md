@@ -6,6 +6,23 @@ Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@math
 
 Not published yet. What a derivative gives, solved: f′ = 0 and f′ > 0 for the functions a calculus course uses.
 
+- **Steps read in order: a line changes only where its step changes it.** The CAS works in its normal form, which
+  sorts terms and factors, and every line of a solution used to come out sorted anew — terms swapping places from one
+  line to the next. Now:
+  - `diff` differentiates in place, as written: each rule rewrites its own part of the line, in reading order
+    (outermost first, left to right), and its leftovers are tidied where they are (d/dx x = 1, ·1, x¹, + 0; at the
+    `full` level d/dx x = 1 is a step of its own). d/dx √(x²+1)·ln x starts with the square root, as typed. Then the
+    tidying: what is left worked out and collected, the one point where a term may be written its usual way
+    (cos(3x)·3 is 3cos(3x)) — terms still keep their places.
+  - Every other call's steps keep each line in the order of the one before (`alignLines`): a term or factor a step
+    did not touch stays where it was, and what a step made goes where what it replaced was. A step that only
+    reordered is dropped. The problem as given is the first line (simplify, expand, factor, cancel, solve,
+    integrate): 5 + 2x = 9 - x stays that way round, and ∫ (x + 3cos(3x + 1)) dx is split in that order.
+  - `result` and `text` are the normal form as before; the steps' last line is the same answer in the steps' order.
+- **The derivative rules explain themselves in sentences** (they read aloud): "A square root differentiates to 1 over
+  twice the square root of {u}, times the derivative of {u}" (it was "The derivative of {u}, over twice the square
+  root of {u}"); the quotient rule, ln, tan, cot, the inverse and hyperbolic functions, log, root and x^x likewise.
+- Arithmetic tidying rules (`fold`, `identity`, `sign`, `collect` in rules/arithmetic.yaml) are tagged `minor`.
 - **The three levels of detail mean something now** (`steps: 'brief' | 'normal' | 'full'`).
   - `brief` keeps the steps that carry the idea and folds the rest into them: the product, quotient and chain
     rules and each function's derivative stay; the sum rule, constants, d/dx x = 1, taking a number out of an

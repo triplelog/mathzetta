@@ -101,7 +101,7 @@ rules:
     mode: differentiate
     pattern: u w / v der
     output: u v der w * u w v der * - w 2 ^ /
-    explain: "Bottom times the derivative of the top, minus top times the derivative of the bottom, all over {w} squared."
+    explain: "Apply the quotient rule: bottom times the derivative of the top, minus top times the derivative of the bottom, all over {w} squared."
     tags: [split]
 
   # ---- powers -----------------------------------------------------------
@@ -160,7 +160,7 @@ rules:
     mode: differentiate
     pattern: u ln v der
     output: u v der u /
-    explain: "The derivative of {u} over {u} itself."
+    explain: "A natural log differentiates to 1 over {u}, times the derivative of {u}."
     tags: [chain]
 
   - id: d-sqrt
@@ -168,7 +168,7 @@ rules:
     mode: differentiate
     pattern: u sqrt v der
     output: u v der 2 u sqrt * /
-    explain: "The derivative of {u}, over twice the square root of {u}."
+    explain: "A square root differentiates to 1 over twice the square root of {u}, times the derivative of {u}."
     tags: [chain]
 
   - id: d-sin
@@ -184,7 +184,7 @@ rules:
     mode: differentiate
     pattern: u cos v der
     output: u sin u v der * neg
-    explain: "Cosine differentiates to minus sine, times the derivative of {u}."
+    explain: "Cosine differentiates to negative sine, times the derivative of {u}."
     tags: [chain, trig]
 
   - id: d-tan
@@ -192,7 +192,7 @@ rules:
     mode: differentiate
     pattern: u tan v der
     output: u v der u cos 2 ^ /
-    explain: "The derivative of {u}, over cosine squared of {u}."
+    explain: "Tangent differentiates to 1 over cosine squared of {u}, times the derivative of {u}."
     tags: [chain, trig]
 
   # ---- the rest of the standard functions -----------------------------
@@ -201,7 +201,7 @@ rules:
     mode: differentiate
     pattern: u csc v der
     output: u csc u cot * u v der * neg
-    explain: "Cosecant differentiates to minus cosecant times cotangent, times the derivative of {u}."
+    explain: "Cosecant differentiates to negative cosecant times cotangent, times the derivative of {u}."
     tags: [chain, trig]
 
   - id: d-sec
@@ -217,7 +217,7 @@ rules:
     mode: differentiate
     pattern: u cot v der
     output: u v der u sin 2 ^ / neg
-    explain: "Minus the derivative of {u}, over sine squared of {u}."
+    explain: "Cotangent differentiates to negative 1 over sine squared of {u}, times the derivative of {u}."
     tags: [chain, trig]
 
   - id: d-arcsin
@@ -225,7 +225,7 @@ rules:
     mode: differentiate
     pattern: u arcsin v der
     output: u v der 1 u 2 ^ - sqrt /
-    explain: "The derivative of {u}, over the square root of 1 minus {u} squared."
+    explain: "Inverse sine differentiates to 1 over the square root of 1 minus {u} squared, times the derivative of {u}."
     tags: [chain, trig]
 
   - id: d-arccos
@@ -233,7 +233,7 @@ rules:
     mode: differentiate
     pattern: u arccos v der
     output: u v der 1 u 2 ^ - sqrt / neg
-    explain: "Minus the derivative of {u}, over the square root of 1 minus {u} squared."
+    explain: "Inverse cosine differentiates to negative 1 over the square root of 1 minus {u} squared, times the derivative of {u}."
     tags: [chain, trig]
 
   - id: d-arctan
@@ -241,7 +241,7 @@ rules:
     mode: differentiate
     pattern: u arctan v der
     output: u v der 1 u 2 ^ + /
-    explain: "The derivative of {u}, over 1 plus {u} squared."
+    explain: "Inverse tangent differentiates to 1 over 1 plus {u} squared, times the derivative of {u}."
     tags: [chain, trig]
 
   - id: d-arcsec
@@ -249,7 +249,7 @@ rules:
     mode: differentiate
     pattern: u arcsec v der
     output: u v der u abs u 2 ^ 1 - sqrt * /
-    explain: "The derivative of {u}, over the absolute value of {u} times the square root of {u} squared minus 1."
+    explain: "Inverse secant differentiates to 1 over the absolute value of {u} times the square root of {u} squared minus 1, times the derivative of {u}."
     tags: [chain, trig]
 
   - id: d-arccsc
@@ -257,7 +257,7 @@ rules:
     mode: differentiate
     pattern: u arccsc v der
     output: u v der u abs u 2 ^ 1 - sqrt * / neg
-    explain: "Minus the derivative of {u}, over the absolute value of {u} times the square root of {u} squared minus 1."
+    explain: "Inverse cosecant differentiates to negative 1 over the absolute value of {u} times the square root of {u} squared minus 1, times the derivative of {u}."
     tags: [chain, trig]
 
   - id: d-arccot
@@ -265,7 +265,7 @@ rules:
     mode: differentiate
     pattern: u arccot v der
     output: u v der 1 u 2 ^ + / neg
-    explain: "Minus the derivative of {u}, over 1 plus {u} squared."
+    explain: "Inverse cotangent differentiates to negative 1 over 1 plus {u} squared, times the derivative of {u}."
     tags: [chain, trig]
 
   - id: d-sinh
@@ -289,7 +289,7 @@ rules:
     mode: differentiate
     pattern: u tanh v der
     output: u v der u cosh 2 ^ /
-    explain: "The derivative of {u}, over hyperbolic cosine squared of {u}."
+    explain: "Hyperbolic tangent differentiates to 1 over hyperbolic cosine squared of {u}, times the derivative of {u}."
     tags: [chain, hyperbolic]
 
   - id: d-arcsinh
@@ -297,7 +297,7 @@ rules:
     mode: differentiate
     pattern: u arcsinh v der
     output: u v der u 2 ^ 1 + sqrt /
-    explain: "The derivative of {u}, over the square root of {u} squared plus 1."
+    explain: "Inverse hyperbolic sine differentiates to 1 over the square root of {u} squared plus 1, times the derivative of {u}."
     tags: [chain, hyperbolic]
 
   - id: d-arccosh
@@ -305,7 +305,7 @@ rules:
     mode: differentiate
     pattern: u arccosh v der
     output: u v der u 2 ^ 1 - sqrt /
-    explain: "The derivative of {u}, over the square root of {u} squared minus 1."
+    explain: "Inverse hyperbolic cosine differentiates to 1 over the square root of {u} squared minus 1, times the derivative of {u}."
     tags: [chain, hyperbolic]
 
   - id: d-arctanh
@@ -313,7 +313,7 @@ rules:
     mode: differentiate
     pattern: u arctanh v der
     output: u v der 1 u 2 ^ - /
-    explain: "The derivative of {u}, over 1 minus {u} squared."
+    explain: "Inverse hyperbolic tangent differentiates to 1 over 1 minus {u} squared, times the derivative of {u}."
     tags: [chain, hyperbolic]
 
   # log base a: `a u log` in MathZetta's postfix
@@ -324,7 +324,7 @@ rules:
     require:
       - [freeOf, a, v]
     output: u v der u a ln * /
-    explain: "The derivative of {u}, over {u} times the natural log of {a}."
+    explain: "A base {a} logarithm differentiates to 1 over {u} times the natural log of {a}, times the derivative of {u}."
     tags: [chain]
 
   - id: d-abs
@@ -344,5 +344,5 @@ rules:
       - [freeOf, n, v]
     output: u v der n n u root n 1 - ^ * /
     fold: true
-    explain: "The derivative of {u}, over {n} times the {n}th root of {u} to the power {n} minus 1."
+    explain: "Write the root as a power, then bring the power down and drop it by one: the derivative of {u}, over {n} times the same root of {u} to the power {n} minus 1."
     tags: [chain]

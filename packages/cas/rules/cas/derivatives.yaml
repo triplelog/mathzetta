@@ -11,5 +11,5 @@ rules:
       - [dependsOn, u, v]
       - [dependsOn, w, v]
     output: u w ^ w v der u ln * w u v der * u / + *
-    explain: "Write {u}^{w} as e^({w} ln {u}) and use the chain rule: the derivative is {u}^{w} times the derivative of {w} ln {u}."
+    explain: "The variable is in the base and in the exponent, so write {u}^{w} as e to the {w} times the natural log of {u}. By the chain rule, the derivative is the same power, times the derivative of that exponent."
     tags: [chain]

@@ -24,6 +24,7 @@ import { parse, fromPostfix, op, sym, isOp, walk, nodeCount, replaceAt, exactNum
 import { canon, display, normal, freeSymbols, add, neg, div, isN, keyOf, termsOf as termsOfForm, CasError, withComplex } from './form.js';
 import { readRuleDocs, buildRuleSet, rewrite, codedStep } from './rules.js';
 import { foldNumeric } from '../apply.js';
+import { rewriteInPlace, alignLines, declared } from './inplace.js';
 import { stepOptions, selectSteps, asChain, DETAIL } from './steps.js';
 import { expand as expandForm, factorForm, drawFactored, cancel as cancelForm, together as togetherForm } from './poly.js';
 import { solveEquation, solveLinearSystem, solveInequality, substitute as substituteNode } from './solve.js';
@@ -182,11 +183,14 @@ class CAS {
     return codedStep(id, name, tags, from, to, this.messages[wording] ?? this.messages[id] ?? '', values, this.format);
   }
 
-  /** The steps a call returns, at its detail level (options.steps). */
-  select(raw, option) {
+  /**
+   * The steps a call returns, at its detail level (options.steps), each line in the order of the one before: a line
+   * changes only where its step changes it (`start`: the problem as it was given, the first line).
+   */
+  select(raw, option, start = null) {
     const options = stepOptions(option);
     if (options?.detail === 'full') options.split = (step) => this.splitTidy(step);
-    return selectSteps(raw, options);
+    return alignLines(selectSteps(raw, options), start);
   }
 
   /**
@@ -265,13 +269,13 @@ class CAS {
     return out;
   }
 
-  result(node, raw, options, extra = {}) {
+  result(node, raw, options, extra = {}, start = null) {
     let out = node;
     if (options.approximate && out) {
       const digits = typeof options.approximate === 'number' ? options.approximate : 15;
       out = approximateParts(out, { digits });
     }
-    return { result: out, text: out ? this.format(out) : '', steps: this.select(raw, options.steps), ...extra };
+    return { result: out, text: out ? this.format(out) : '', steps: this.select(raw, options.steps, start), ...extra };
   }
 
   /** The variable: the one given, or the only unknown, or x. */
@@ -299,7 +303,7 @@ class CAS {
     const view = this.set.view(mode);
     if (!view.size) throw new CasError(`no rules in mode "${mode}" (modes: ${this.set.modes().join(', ')})`);
     const r = rewrite(start, view, { format: this.format, order: options.order, variable: options.variable });
-    return this.result(r.node, [...this.tidyStep(start, normal(start)), ...r.steps], options);
+    return this.result(r.node, [...this.tidyStep(start, normal(start)), ...r.steps], options, {}, start);
   }
 
   simplify(input, options = {}) {
@@ -332,13 +336,13 @@ class CAS {
         best = t.node;
       }
     }
-    return this.result(best, raw, options);
+    return this.result(best, raw, options, {}, start);
   }
 
   expand(input, options = {}) {
     const start = this.node(input);
     const out = display(expandForm(canon(start)));
-    return this.result(out, start.s === out.s ? [] : [this.step('expand', 'Multiply out', ['expand'], start, out)], options);
+    return this.result(out, start.s === out.s ? [] : [this.step('expand', 'Multiply out', ['expand'], start, out)], options, {}, start);
   }
 
   factor(input, options = {}) {
@@ -350,7 +354,7 @@ class CAS {
     if (out.s !== normal(start).s) {
       raw.push(this.step(common ? 'factor.common' : 'factor', 'Factor', ['factor'], start, out, common ? { common: display(common.values.common) } : {}));
     }
-    return this.result(out, raw, options);
+    return this.result(out, raw, options, {}, start);
   }
 
   /** One fraction, with common factors canceled: (x² - 1)/(x - 1) → x + 1. */
@@ -358,14 +362,14 @@ class CAS {
     const start = this.node(input);
     const x = canon(start);
     const c = cancelForm(x);
-    if (!c) return this.result(normal(start), this.tidyStep(start, normal(start)), options);
+    if (!c) return this.result(normal(start), this.tidyStep(start, normal(start)), options, {}, start);
     const out = drawFactored(c);
     const t = togetherForm(x);
     const one = op('/', [display(t.num), display(t.den)]);
     const raw = [];
     if (start.op !== '/' || one.s !== normal(start).s) raw.push(this.step('together', 'One fraction', ['together'], start, one));
     if (out.s !== one.s) raw.push(this.step('cancel', 'Cancel', ['cancel'], one, out, { canceled: c.canceled.length ? c.canceled.map((b) => this.format(display(b))).join(', ') : 'numbers' }));
-    return this.result(out, raw, options);
+    return this.result(out, raw, options, {}, start);
   }
 
   /** d/dv, order times. */
@@ -374,12 +378,20 @@ class CAS {
     const variable = this.variable(start, v);
     // one derivative at a time, tidied before the next: the outer derivative's rules then see a
     // finished expression (d/dx x is 1 before the product rule meets it)
-    let node = start;
+    // Differentiated in place, as written: each rule rewrites its own part of the line, in reading order. Then the
+    // tidying: the identities the rules leave (adding 0, times 1) one at a time where they are, then what is left
+    // worked out and collected — the one point where terms may move.
+    const level = typeof options.steps === 'string' ? options.steps : options.steps?.detail;
+    const given = declared(start);
+    const views = { diff: this.set.view('differentiate'), simp: this.set.view('simplify') };
+    let node = given;
     const raw = [];
     for (let i = 0; i < (options.order ?? 1); i++) {
-      const r = rewrite(op('der', [node, sym(variable)]), this.set.view('differentiate'), { format: this.format, order: 'pre' });
-      const tidy = rewrite(r.node, this.set.view('simplify'), { format: this.format });
-      raw.push(...r.steps, ...tidy.steps);
+      const r = rewriteInPlace(op('der', [node, sym(variable)]), views.diff, { fold: level === 'full' ? null : views, format: this.format });
+      const identities = rewriteInPlace(r.node, views.simp, { format: this.format, order: 'post', maxSteps: 40 });
+      const worked = normal(identities.node);
+      const tidy = rewrite(worked, views.simp, { format: this.format });
+      raw.push(...r.steps, ...identities.steps, ...this.tidyStep(identities.node, worked), ...tidy.steps);
       node = tidy.node;
     }
     // a quotient rule's answer canceled, a product rule's multiplied out, when that is shorter
@@ -394,7 +406,7 @@ class CAS {
       raw.push(this.step(shorter.id, shorter.name, ['shorter'], node, shorter.node));
       node = shorter.node;
     }
-    return this.result(node, raw, options, { variable });
+    return this.result(node, raw, options, { variable }, op('der', [start, sym(variable)]));
   }
 
   /** The derivative node alone (for by-parts and other internal use). */
@@ -411,6 +423,7 @@ class CAS {
     // integrate(f, { constant: true }): the options may come second
     if (v && typeof v === 'object') { options = v; v = undefined; }
     let start = this.node(input);
+    const given = start;   // the problem as it was typed: the first line of the steps
     // a limit is a number, postfix text, tokens or a node
     const limit = (x) => (x === undefined ? null : this.node(typeof x === 'number' ? String(x) : x));
     let from = limit(options.from);
@@ -430,7 +443,7 @@ class CAS {
       raw.push(d.step);
       const value = rewrite(d.value, this.set.view('simplify'), { format: this.format });
       raw.push(...this.tidyStep(d.shown, d.value), ...value.steps);
-      return this.result(value.node, raw, options, { antiderivative: tidy.node, variable });
+      return this.result(value.node, raw, options, { antiderivative: tidy.node, variable }, isOp(given) && given.op === 'int' ? given : null);
     }
     let out = tidy.node;
     // { constant: true } is + C (c, then K, when the integrand has a C of its own); { constant: 'k' } names it
@@ -439,7 +452,7 @@ class CAS {
       const name = options.constant === true ? ['C', 'c', 'K'].find((k) => !taken.has(k)) ?? 'C' : String(options.constant);
       out = op('+', [out, sym(name)]);
     }
-    return this.result(out, raw, options, { variable });
+    return this.result(out, raw, options, { variable }, isOp(given) && given.op === 'int' ? given : op('int', [given, sym(variable)]));
   }
 
   /**
@@ -489,7 +502,7 @@ class CAS {
       // a trig equation: `solutions` are those of one period; they repeat every `period` (null: not evenly, or the branches differ)
       periodic: Boolean(s.periodic), period: s.period ?? null,
       ...(s.interval ? { interval: s.interval } : {}),
-      steps: this.select(s.steps, options.steps),
+      steps: this.select(s.steps, options.steps, start),
     };
   }
 
@@ -499,7 +512,7 @@ class CAS {
    */
   inequality(start, variable, options) {
     const s = solveInequality(this, start, variable, options);
-    const base = { solutions: [], variable, unsolved: [], always: false, steps: this.select(s.steps, options.steps) };
+    const base = { solutions: [], variable, unsolved: [], always: false, steps: this.select(s.steps, options.steps, start) };
     if (!s.pieces) return { ...base, pieces: null, intervals: '', result: null, unsolved: [start], text: `no exact solution found for ${variable}` };
     const x = sym(variable);
     const always = s.pieces.length === 1 && !s.pieces[0].lo && !s.pieces[0].hi;
