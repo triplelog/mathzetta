@@ -2,6 +2,13 @@
 
 Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@mathzetta/cas`.
 
+## @mathzetta/inlinemath 0.4.2
+
+Not published yet. The CAS builds (`dist/cas.js`, `cas.external.js`, `inlinemath-cas.global.min.js`,
+`inlinemath-cas.external.global.min.js`) carry @mathzetta/cas 0.3.5 — 0.4.1's carried 0.3.1 — so steps shown with
+`stepsHTML` read in order and the derivative rules explain themselves in sentences. Nothing else changes; a page that
+imports `@mathzetta/inlinemath/cas` from source already uses whatever @mathzetta/cas it installs (any 0.3).
+
 ## @mathzetta/cas 0.3.5
 
 What a derivative gives, solved: f′ = 0 and f′ > 0 for the functions a calculus course uses.
