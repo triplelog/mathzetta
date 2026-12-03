@@ -4,7 +4,7 @@ Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@math
 
 ## @mathzetta/cas 0.3.5
 
-Not published yet. What a derivative gives, solved: f′ = 0 and f′ > 0 for the functions a calculus course uses.
+What a derivative gives, solved: f′ = 0 and f′ > 0 for the functions a calculus course uses.
 
 - **Steps read in order: a line changes only where its step changes it.** The CAS works in its normal form, which
   sorts terms and factors, and every line of a solution used to come out sorted anew — terms swapping places from one
