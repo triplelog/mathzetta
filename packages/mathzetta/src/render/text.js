@@ -5,7 +5,7 @@
  */
 
 import { needsParens, isCustomFunction, NOTATION } from '../operators.js';
-import { GREEK, bracketOp, unaryNeedsBrackets, isMinusOneTimes, isVariable, firstLeaf, customName, derivativeOrder, guardLength, MATRICES, matrixRows, conditionNeedsBrackets, writtenBrackets, BLANK, isName } from '../common.js';
+import { GREEK, bracketOp, unaryNeedsBrackets, isMinusOneTimes, isVariable, firstLeaf, customName, derivativeOrder, guardLength, MATRICES, matrixRows, conditionNeedsBrackets, writtenBrackets, BLANK, isName, OPERATOR_NAMES, isOperatorName } from '../common.js';
 import { firstVariable } from '../tree.js';
 
 export function toPlainText(node) {
@@ -19,8 +19,12 @@ function leaf(node) {
     if (GREEK[v]) return GREEK[v];
     if (v === '\\+' || v === '\\-') return v[1];
     if (v === BLANK) return '';
+    if (OPERATOR_NAMES[v]) return OPERATOR_NAMES[v];   // \max_{a ∈ A} is written max_{a ∈ A}: text has no backslashes
     return v;
 }
+
+/** The last factor of a product as written: max_x in 2 * max_x. */
+const lastFactor = (n) => (n.type === 'op' && n.op === '*' && !n.written ? lastFactor(n.args[1]) : n);
 
 const INFIX = {
     ...Object.fromEntries(Object.keys(NOTATION).map((symbol) => [symbol, symbol])),   // ⊆ ∖ ∼ ↦ ‥ …: the symbol itself
@@ -44,11 +48,16 @@ function operation(node, render) {
     if (op === '+' && isMinusOneTimes(b)) return operation({ ...node, op: '-', args: [a, b.args[1]] }, render);
     if (op === '-' && isMinusOneTimes(b)) return operation({ ...node, op: '+', args: [a, b.args[1]] }, render);
     if (op === '^') {
+        // E[X]^2, P(c_i)^2: the power of a name with its bracket, which is bracket enough
+        if (writtenBrackets(a)) return `${render(a)}^${side(b, 'right')}`;
         const base = side(a, 'left');
         // E[X]^2, P(A)^2: the bracket the power was written on
         if (node.written === '()' || node.written === '[]') return `${node.written[0]}${render(a)}${node.written[1]}^${side(b, 'right')}`;
         return `${base.startsWith('-') ? `(${base})` : base}^${side(b, 'right')}`;
     }
+    // max_{a ∈ A} Q(a), argmax_θ L(θ), sup_x f(x): what an operator's name ranges over, then what it is taken of —
+    // side by side, as it is written (no sign between them)
+    if (op === '*' && !node.written && isOperatorName(lastFactor(a))) return `${side(a, 'left')} ${side(b, 'right')}`;
     // a name written against a bracket keeps it: P(c_i), E[X], d(g, x_i)
     const brackets = writtenBrackets(node);
     if (brackets) return side(a, 'left') + (bracketOp(b) === null && b.type === 'op' ? render(b) : brackets[0] + render(b) + brackets[1]);

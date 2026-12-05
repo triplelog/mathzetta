@@ -9,7 +9,7 @@
 
 import { treeOf } from './input.js';
 import { firstVariable } from './tree.js';
-import { expandChain, percentDecimal, repeatingDecimal, setCondition, substringTest, isStartsWith, startsWithArgs, foldText, notationOnly } from './common.js';
+import { expandChain, percentDecimal, repeatingDecimal, setCondition, substringTest, isStartsWith, startsWithArgs, foldText, notationOnly, BLANK, BLANK_REFUSED } from './common.js';
 import { matrixArithmetic, isMatrixValue, isVectorValue } from './matrix.js';
 
 // ---- matrices (lists of equally long lists): the matrix product, powers, determinants -----------
@@ -191,6 +191,7 @@ function value(node, scope) {
             if (Object.prototype.hasOwnProperty.call(scope, node.value)) return scope[node.value];
             if (Object.prototype.hasOwnProperty.call(CONSTANTS, node.value)) return CONSTANTS[node.value];
             if (percentDecimal(node.value)) return Number(percentDecimal(node.value));   // 50% is 0.5
+            if (node.value === BLANK) throw new Error(`Can't evaluate ${BLANK_REFUSED}`);
             throw new Error(`No value for '${node.value}'`);
     }
 

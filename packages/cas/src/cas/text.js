@@ -3,10 +3,16 @@
 // `format: (node) => toText(node.s.split(' '))` (or toLaTeX) to createCAS instead.
 
 const PREC = { '=': 1, '≠': 1, '<': 1, '>': 1, '≤': 1, '≥': 1, '+': 2, '-': 2, '±': 2, '*': 3, '/': 3, neg: 4, pm: 4, '^': 5 };
-const SYMBOLS = { pi: 'π', '≤': '≤', '≥': '≥' };
+const SYMBOLS = { pi: 'π', '≤': '≤', '≥': '≥', '\\blank': '' };   // (\blank: the missing side of ≤ 4, written as nothing)
+// Notation the CAS carries and does not work out (MathZetta's NOTATION), written between its operands as it is on
+// paper: relations bind like =, a range and a set difference like a sum, ⊗ ⊙ ∘ like a product.
+const NOTATION = {
+  '⊆': 1, '⊂': 1, '⊇': 1, '⊃': 1, '⊊': 1, '⊈': 1, '⊄': 1, '∋': 1, '∼': 1, '∝': 1, '≅': 1, '⊥': 1, '∥': 1, '≪': 1, '≫': 1, '↦': 1, '←': 1, '∣': 1,
+  '‥': 2, '∖': 2, '⊗': 3, '⊙': 3, '∘': 3,
+};
 
 export function toText(node) {
-  return print(node).text;
+  return print(node).text.trim();   // (trimmed: "≤ 4" and "x =" have a side missing)
 }
 
 function wrap(part, need, right = false) {
@@ -23,6 +29,12 @@ function print(node) {
   if (node.type === 'num') return { text: node.token, prec: node.token.startsWith('-') ? 4 : 9 };
   if (node.type === 'sym') return { text: SYMBOLS[node.token] ?? node.token, prec: 9 };
   const a = node.args.map(print);
+  if (NOTATION[node.op] && a.length === 2) {
+    const q = NOTATION[node.op];
+    // ≤ 4 with nothing on the left is written without it; a range has no spaces (0.67‥0.71)
+    const sign = node.op === '‥' ? node.op : ` ${node.op} `;
+    return { text: `${wrap(a[0], q)}${sign}${wrap(a[1], q, true)}`.trim(), prec: q };
+  }
   const p = PREC[node.op];
   switch (node.op) {
     case '+': case '-': case '±': {
@@ -46,6 +58,7 @@ function print(node) {
     case 'pm': return { text: `±${wrap(a[0], 4)}`, prec: 4 };
     case '!': return { text: `${wrap(a[0], 9)}!`, prec: 6 };
     case 'abs': return { text: `|${a[0].text}|`, prec: 9 };
+    case 'norm': return { text: `‖${a[0].text}‖`, prec: 9 };
     case 'root': return { text: `root(${a[0].text}, ${a[1].text})`, prec: 9 };
     case 'der':   // at a point (der(f, x = a)): d/dx (f) at x = a
       if (node.args[1].type === 'op' && node.args[1].op === '=') return { text: `d/d${a[1].text.split(' = ')[0]} (${a[0].text}) at ${a[1].text}`, prec: 1 };

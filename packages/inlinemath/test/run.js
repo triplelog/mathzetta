@@ -143,6 +143,11 @@ test('a name written against a bracket keeps the bracket: P(c_i), E[X], w_i(g), 
     assert.ok(!has(toHTML(['P', 'c', 'i', '_', '*']), 'fence'), 'postfix alone carries no mark: a plain product');
     assert.ok(has(toHTML('E[X]'), 'lbrack'), 'square brackets as written');
     assert.ok(has(toHTML('E[X]^2'), 'lbrack') && has(toHTML('E[X]^2'), 'sup'));
+    // the power is of the name with its bracket ((E · X)², MathZetta's E X * 2 ^): drawn E[X]², with no bracket round the two
+    const fences = (input) => (toHTML(input).match(/class="mv-fence/g) ?? []).length;
+    assert.deepEqual([fences('E[X]^2'), fences('P(c_i)^2'), fences('E[X^2]')], [1, 1, 1], 'only the bracket that was written');
+    assert.ok(toHTML('E[X]^2').indexOf('mv-rbrack') < toHTML('E[X]^2').indexOf('mv-sup'), 'E[X]²: the power outside the bracket');
+    assert.ok(toHTML('E[X^2]').indexOf('mv-sup') < toHTML('E[X^2]').indexOf('mv-rbrack'), 'E[X²]: the power inside it');
     const w = toHTML('w_i(g)');
     assert.ok(w.indexOf('mv-sub') < w.indexOf('mv-fence'), 'the bracket follows w_i: it is not in the subscript');
     assert.equal((toHTML('d(g, x_i)').match(/class="mv-fence/g) ?? []).length, 1, 'a tuple brings its own brackets');

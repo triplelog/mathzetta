@@ -34,7 +34,11 @@ d(g, x_i)	["d","g","x","i","_","2","()","*"]	d(g, x_{i})	d * (g, x_i)	d times th
 P(X \ge t)	["P","X","t","≥","*"]	P\left(X \geq t\right)	P * (X ≥ t)	P times the quantity X is greater than or equal to t
 T(n/2)	["T","n","2","/","*"]	T\frac{n}{2}	T * (n / 2)	T times n over 2
 2P(c_i)	["2","P","*","c","i","_","*"]	2Pc_{i}	2 * P * c_i	2 P c sub i
-E[X]^2	["E","X","2","^","*"]	EX^2	E * X^2	E X squared
+E[X]^2	["E","X","*","2","^"]	\left(EX\right)^2	(E * X)^2	E X squared
+# A power on a name's bracket is of the two together: E[X]^2 is (E · X)², so it is not E[X^2] (their difference is a variance, not 0)
+E[X^2] - E[X]^2	["E","X","2","^","*","E","X","*","2","^","-"]	EX^2 - \left(EX\right)^2	E * X^2 - (E * X)^2	E X squared minus E X squared
+P(c_i)^2	["P","c","i","_","*","2","^"]	\left(Pc_{i}\right)^2	(P * c_i)^2	P c sub i squared
+2P(c_i)^2	["2","P","c","i","_","*","2","^","*"]	2\left(Pc_{i}\right)^2	2 * (P * c_i)^2	2 P c sub i squared
 P(A)^2	["A","1","\\:P","2","^"]	P\left(A\right)^2	P(A)^2	the quantity P of A, squared
 x(x+1)	["x","x","1","+","*"]	x\left(x + 1\right)	x * (x + 1)	x times the quantity x plus 1
 a[b-c]	["a","b","c","-","*"]	a\left(b - c\right)	a * (b - c)	a times the quantity b minus c
@@ -79,7 +83,26 @@ P(A | B) = \frac{1}{2}	["P","A","B","∣","*","1","2","/","="]	P\left(A \mid B\r
 E[X \mid Y = y]	["E","X","Y","y","=","∣","*"]	E\left(X \mid Y = y\right)	E * (X ∣ Y = y)	E times the quantity X divides Y equals y
 p(x \mid \theta, \phi)	["p","x","θ","∣","φ","2","()","*"]	p(x \mid \theta, \phi)	p * (x ∣ θ, φ)	p times the open interval from x divides theta to phi
 a \mid b	["a","b","∣"]	a \mid b	a ∣ b	a divides b
-P(A | B)	["P","A","B","|","*"]	P\left(A \lor B\right)	P * (A ∨ B)	P times the quantity A or B
+# A bar in the brackets of P, p, Pr, E, Var, Cov or H is "given", in LaTeX or not, whatever the brackets hold; paired bars are still absolute values
+P(A | B)	["P","A","B","∣","*"]	P\left(A \mid B\right)	P * (A ∣ B)	P times the quantity A divides B
+E[X | Y]	["E","X","Y","∣","*"]	E\left(X \mid Y\right)	E * (X ∣ Y)	E times the quantity X divides Y
+p_\theta(x | y)	["p","θ","_","x","y","∣","*"]	p_{\theta}\left(x \mid y\right)	p_θ * (x ∣ y)	p sub theta times the quantity x divides y
+H(X | Y)	["X","Y","∣","1","\\:H"]	H\left(X \mid Y\right)	H(X ∣ Y)	H of the quantity X given Y
+Var(X | Y)	["X","Y","∣","1","\\:Var"]	\operatorname{Var}\left(X \mid Y\right)	Var(X ∣ Y)	Var of the quantity X given Y
+Cov(X, Y | Z)	["X","Y","Z","∣","2","\\:Cov"]	\operatorname{Cov}\left(X, Y \mid Z\right)	Cov(X, Y ∣ Z)	Cov of X, Y given Z
+\mathbb{E}[X | Y]	["E","1","\\:mathbb","X","Y","∣","*"]	\mathbb{E}\left(X \mid Y\right)	mathbb(E) * (X ∣ Y)	double-struck E times the quantity X divides Y
+P(|X| > 2 | Y)	["P","X","abs","2",">","Y","∣","*"]	P\left(\left|X\right| > 2 \mid Y\right)	P * (|X| > 2 ∣ Y)	P times the quantity the absolute value of X is greater than 2 divides Y
+P(A | |X| > 2)	["P","A","X","abs","2",">","∣","*"]	P\left(A \mid \left|X\right| > 2\right)	P * (A ∣ |X| > 2)	P times the quantity A divides the absolute value of X is greater than 2
+E[|X|]	["E","X","abs","*"]	E\left|X\right|	E * |X|	E times the absolute value of X
+P(f(x) | \theta)	["P","x","1","\\:f","θ","∣","*"]	P\left(f\left(x\right) \mid \theta\right)	P * (f(x) ∣ θ)	P times the quantity f of x divides theta
+P(A | B) = \frac{P(B | A) P(A)}{P(B)}	["P","A","B","∣","*","P","B","A","∣","*","A","1","\\:P","*","B","1","\\:P","/","="]	P\left(A \mid B\right) = \frac{P\left(B \mid A\right)P\left(A\right)}{P\left(B\right)}	P * (A ∣ B) = P * (B ∣ A) * P(A) / P(B)	P times the quantity A divides B, equals P times the quantity B divides A, P of A over P of B
+# …and so is the word: P(A given B). After any other name a bar is still "or" (write \mid or "given"), as is a doubled bar
+P(A given B)	["P","A","B","∣","*"]	P\left(A \mid B\right)	P * (A ∣ B)	P times the quantity A divides B
+E[X given Y = y]	["E","X","Y","y","=","∣","*"]	E\left(X \mid Y = y\right)	E * (X ∣ Y = y)	E times the quantity X divides Y equals y
+P(A || B)	["P","A","B","|","*"]	P\left(A \lor B\right)	P * (A ∨ B)	P times the quantity A or B
+f(a | b)	["a","b","|","1","\\:f"]	f\left(a \lor b\right)	f(a ∨ b)	f of the quantity a or b
+q(z | x)	["q","z","x","|","*"]	q\left(z \lor x\right)	q * (z ∨ x)	q times the quantity z or x
+q(z \mid x)	["q","z","x","∣","*"]	q\left(z \mid x\right)	q * (z ∣ x)	q times the quantity z divides x
 # Norms
 \|x\|	["x","norm"]	\left\|x\right\|	‖x‖	the norm of x
 \|x - y\|^2	["x","y","-","norm","2","^"]	\left\|x - y\right\|^2	‖x - y‖^2	the quantity the norm of x minus y, squared
@@ -88,6 +111,11 @@ P(A | B)	["P","A","B","|","*"]	P\left(A \lor B\right)	P * (A ∨ B)	P times the 
 \|a\|\|b\|	["a","norm","b","norm","*"]	\left\|a\right\|\left\|b\right\|	‖a‖ * ‖b‖	the norm of a times the norm of b
 ‖x‖	["x","norm"]	\left\|x\right\|	‖x‖	the norm of x
 D_{KL}(P \| Q)	["D","K","L","*","_","P","Q","∥","*"]	D_{KL}\left(P \parallel Q\right)	D_{K * L} * (P ∥ Q)	D sub K L times the quantity P is parallel to Q
+# Bars pair up inside their own bracket, and on one side of a relation or an "and": two divergences are two ∥, not a norm
+D(P \| Q) + D(R \| S)	["D","P","Q","∥","*","D","R","S","∥","*","+"]	D\left(P \parallel Q\right) + D\left(R \parallel S\right)	D * (P ∥ Q) + D * (R ∥ S)	D times the quantity P is parallel to Q, plus D times the quantity R is parallel to S
+a \| b & c \| d	["a","b","∥","c","d","∥","&"]	a \parallel b \land c \parallel d	a ∥ b ∧ c ∥ d	a is parallel to b and c is parallel to d
+\lambda \|w\|^2	["λ","w","norm","2","^","*"]	\lambda\left\|w\right\|^2	λ * ‖w‖^2	lambda times the quantity the norm of w, squared
+\|x - y\| \le \|x\| + \|y\|	["x","y","-","norm","x","norm","y","norm","+","≤"]	\left\|x - y\right\| \leq \left\|x\right\| + \left\|y\right\|	‖x - y‖ ≤ ‖x‖ + ‖y‖	the norm of x minus y, is less than or equal to the norm of x plus the norm of y
 # Relations and operations that are only notation
 X \sim N(0, 1)	["X","N","0","1","2","()","*","∼"]	X \sim N(0, 1)	X ∼ N * (0, 1)	X tilde N times the open interval from 0 to 1
 y \propto x^2	["y","x","2","^","∝"]	y \propto x^2	y ∝ x^2	y is proportional to x squared
@@ -121,7 +149,10 @@ w_{t+1}	["w","t","1","+","_"]	w_{t + 1}	w_{t + 1}	w sub t plus 1
 \frac{\partial f}{\partial x}	["∂","f","*","∂","x","*","/"]	\frac{\partial f}{\partial x}	∂ * f / (∂ * x)	partial f over partial x
 \nabla_\theta J(\theta)	["∇","θ","_","J","*","θ","*"]	\nabla _{\theta}J\theta	∇_θ * J * θ	del sub theta J theta
 \ell_2	["ℓ","2","_"]	\ell _{2}	ℓ_2	ell sub 2
-\max_{a \in A} Q(s, a)	["\\max","a","A","∈","_","Q","*","s","a","2","()","*"]	\max_{a \in A}Q(s, a)	\max_{a ∈ A} * Q * (s, a)	max sub a is in A Q times the open interval from s to a
-\min_x f(x)	["\\min","x","_","x","1","\\:f","*"]	\min_{x}f\left(x\right)	\min_x * f(x)	min sub x f of x
-\hat{\theta} = \arg\max_\theta L(\theta)	["θ","1","\\:hat","argmax","θ","_","L","*","θ","*","="]	\hat{\theta} = \mathrm{argmax}_{\theta}L\theta	hat(θ) = argmax_θ * L * θ	theta hat equals argmax sub theta L theta
-\sup_x f(x)	["sup","x","_","x","1","\\:f","*"]	\mathrm{sup}_{x}f\left(x\right)	sup_x * f(x)	sup sub x f of x
+\max_{a \in A} Q(s, a)	["\\max","a","A","∈","_","Q","*","s","a","2","()","*"]	\max_{a \in A}Q(s, a)	max_{a ∈ A} Q * (s, a)	max sub a is in A Q times the open interval from s to a
+\min_x f(x)	["\\min","x","_","x","1","\\:f","*"]	\min_{x}f\left(x\right)	min_x f(x)	min sub x f of x
+\hat{\theta} = \arg\max_\theta L(\theta)	["θ","1","\\:hat","argmax","θ","_","L","*","θ","*","="]	\hat{\theta} = \mathrm{argmax}_{\theta}L\theta	hat(θ) = argmax_θ L * θ	theta hat equals argmax sub theta L theta
+\sup_x f(x)	["sup","x","_","x","1","\\:f","*"]	\mathrm{sup}_{x}f\left(x\right)	sup_x f(x)	sup sub x f of x
+# …written in text without the backslash or a sign (max_x f(x)), which reads back
+max_{a ∈ A} Q(a)	["\\max","a","A","∈","_","a","1","\\:Q","*"]	\max_{a \in A}Q\left(a\right)	max_{a ∈ A} Q(a)	max sub a is in A Q of a
+2 \max_x f(x)	["2","\\max","x","_","*","x","1","\\:f","*"]	2 \cdot \max_{x}f\left(x\right)	2 * max_x f(x)	2 max sub x f of x

@@ -145,7 +145,11 @@ index, in `parseSteps().written` (and as `node.written` on the tree `parseTree()
 | --- | --- | --- | --- |
 | `'dot'` `'cross'` | a `*` | `a \cdot b`, `a \times b` | write the sign |
 | `'()'` `'[]'` | a `*` | a name against a bracket that would otherwise lose it: `P(c_i)`, `L(\gamma)`, `w_i(g)`, `E[X]`, `d(g, x_i)`, `P(A \mid B)`, `T(n/2)` | write the bracket, and say "P of c sub i" |
-| `'()'` `'[]'` | a `^` | a power on such a bracket: `E[X]^2` is `E X 2 ^ *` | write `E[X]^2` |
+| `'()'` `'[]'` | a `^` | a power written on a bracket that is not a name's own: `e(x)^2` is `e x 2 ^ *` | write `e(x)^2` |
+
+A power on a name's bracket is a power of the two together: `E[X]^2` is `E X * 2 ^` (the `*` marked `'[]'`), and
+`E[X^2]` is `E X 2 ^ *` — different expressions, as they are on paper (`E[X^2] - E[X]^2` is not 0). Only the name
+takes the bracket: `2P(c_i)^2` is `2 P c i _ * 2 ^ *`.
 
 A name here is a letter or word, one with a subscript, or one with a mark or in another alphabet (`\hat{p}_s`,
 `\mathcal{L}`). The bracket is not kept after a number or another bracket (`2(x)`, `(a + b)(c)`), around a sum

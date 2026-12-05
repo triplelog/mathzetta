@@ -103,10 +103,13 @@ export function buildTree(raw) {
         const how = WRITTEN_TIMES[token];
         // · and × always; a bracket, P(c_i) or E[X], only after a name (2(x) and (a + b)(c) are plain products)
         if (how && built.op === '*' && (how.length !== 2 || writtenAgainstName(args))) built.written = how;
-        // E[X]^2: the bracket on the base, where it would otherwise be lost (a sum keeps its own)
+        // 2(x)^3: the bracket on the base, where it would otherwise be lost (a sum keeps its own)
         if (WRITTEN_POWERS[token] && built.op === '^' && bracketOp(args[0]) !== null && !needsParens('^', bracketOp(args[0]), 'left')) built.written = WRITTEN_POWERS[token];
         if (WRITTEN_POWERS[token] && built.op === '^' && args[0].type !== 'op') built.written = WRITTEN_POWERS[token];
-        stack.push(built);
+        if (WRITTEN_POWERS[token] && built.op === '^') built.onBracket = WRITTEN_POWERS[token];   // (until its product is built, below)
+        // E[X]^2, P(c_i)^2: the bracket belongs to the name, so the power is of the two together — (E · X)², not E · X²
+        const whole = built.op === '*' && !how ? powerOfNameAndBracket(args) : null;
+        stack.push(whole ?? built);
     });
 
     if (stack.length !== 1) {
@@ -119,6 +122,28 @@ export function buildTree(raw) {
         return top.list.reduce((all, n) => op('&', [all, n]));
     }
     return node(stack[0], 'end');
+}
+
+/**
+ * name · bracket^n, as the parser hands over E[X]^2 and P(c_i)^2 (the power read on the bracket alone, as it is in
+ * 2(x)^3), built as the power of the name with its bracket: (E · X)^2, the product remembering the bracket it was
+ * written with. So E[X]^2 and E[X^2] differ, as they do on paper (their difference is a variance, not 0). null when
+ * the bracket is not a name's (2(x)^3, x(x + 1)^2: products, the power on the bracket). What follows the power
+ * (E[X]^2 y) stays a factor beside it, and what stands before the name (2P(c_i)^2) a factor in front.
+ */
+function powerOfNameAndBracket([left, right]) {
+    // the power is the first factor of the right side (anything after it was multiplied on)
+    const first = (n) => (n.type === 'op' && n.op === '*' && !n.written ? first(n.args[0]) : n);
+    const power = first(right);
+    if (power.type !== 'op' || power.op !== '^' || !power.onBracket) return null;
+    const [base, exponent] = power.args;
+    if (!writtenAgainstName([left, base])) return null;
+    const how = power.onBracket;
+    const raised = (name) => op('^', [Object.assign(op('*', [name, base]), { written: how }), exponent]);
+    // 2P(c_i)^2: only the name (the last factor) takes the bracket
+    const onName = (n) => (n.type === 'op' && n.op === '*' && !n.written ? op('*', [n.args[0], onName(n.args[1])]) : raised(n));
+    const put = (n) => (n === power ? onName(left) : op('*', [put(n.args[0]), n.args[1]]));
+    return put(right);
 }
 
 /** The last factor of a product as written: P in 2P(c_i). */

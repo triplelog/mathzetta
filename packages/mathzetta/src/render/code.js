@@ -11,7 +11,7 @@
  */
 
 import { needsParens, isCustomFunction, operator } from '../operators.js';
-import { notationOnly, bracketOp, isMinusOneTimes, isVariable, smallWhole, customName, substringTest, isStartsWith, startsWithArgs, expandChain, guardLength, MATRICES, matrixRows, percentDecimal, conditionNeedsBrackets , repeatingDecimal, inverseReciprocal, evaluationDifference, setCondition, isListValued, mixedEquality } from '../common.js';
+import { BLANK, BLANK_REFUSED, notationOnly, bracketOp, isMinusOneTimes, isVariable, smallWhole, customName, substringTest, isStartsWith, startsWithArgs, expandChain, guardLength, MATRICES, matrixRows, percentDecimal, conditionNeedsBrackets , repeatingDecimal, inverseReciprocal, evaluationDifference, setCondition, isListValued, mixedEquality } from '../common.js';
 import { firstVariable } from '../tree.js';
 import { JS_HELPERS, PY_HELPERS, NP_HELPERS } from '../js-helpers.js';
 
@@ -418,6 +418,7 @@ const PYTHON_KEYWORDS = new Set(['and', 'as', 'assert', 'async', 'await', 'break
  * Python a keyword gets a trailing underscore (lambda → lambda_).
  */
 function identifier(name, lang = JS) {
+    if (name === BLANK) throw new Error(`No ${lang.title} for ${BLANK_REFUSED}`);   // ≤ 4: nothing to compare with
     const id = name.replace(/′/g, '_prime').replace('⁻¹', '_inverse');
     // a name from a postfix array or tree is anything at all: one that isn't a name in the language is refused
     if (!IDENTIFIER.test(id)) throw new Error(`No ${lang.title} for the name ${JSON.stringify(name)}: not a name in ${lang.title}`);

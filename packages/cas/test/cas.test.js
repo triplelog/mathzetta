@@ -1202,3 +1202,18 @@ suite('cas: implicit differentiation', () => {
     equal(cas.solve('a (x + 1) = b', 'x').text, 'x = b/a - 1');
   });
 });
+
+// The notation MathZetta 1.6 reads and the CAS carries without working out: its own text format writes it as it is written.
+suite('cas: notation carried, written as it is on paper', () => {
+  test('relations, set operations and a range between their operands; a norm in its bars', () => {
+    for (const [input, want] of [['a \\parallel b', 'a ∥ b'], ['A \\subseteq B', 'A ⊆ B'], ['A \\setminus B', 'A ∖ B'], ['f \\circ g', 'f ∘ g'], ['x \\sim N', 'x ∼ N'],
+      ['(a + b) \\otimes c', '(a + b) ⊗ c'], ['a \\ll b + 1', 'a ≪ b + 1'], ['P(A \\mid B)', 'P·(A ∣ B)'], ['0.67 to 0.71', '67/100‥71/100'],
+      ['\\|x\\|', '‖x‖'], ['\\|x - y\\|^2', '‖x - y‖^2'], ['2 \\|x\\| + 1', '2‖x‖ + 1']]) {
+      equal(cas.simplify(input).text, want, input);
+    }
+  });
+  test('a relation with a side missing is written without it', () => {
+    equal(cas.simplify('\\le 4').text, '≤ 4');
+    equal(cas.simplify('x =').text, 'x =');
+  });
+});

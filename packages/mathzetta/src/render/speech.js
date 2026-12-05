@@ -86,7 +86,7 @@ export const WORDS = {
     endQuantity: 'end quantity', endFraction: 'end fraction', endRoot: 'end root', endExponent: 'end exponent',
     endSub: 'end sub', endAbsoluteValue: 'end absolute value', endFloor: 'end floor', endCeiling: 'end ceiling',
     endLimit: 'end limit', endSum: 'end sum', endMatrix: 'end matrix', endProduct: 'end product', endDerivative: 'end derivative',
-    norm: 'the norm of', endNorm: 'end norm',
+    norm: 'the norm of', endNorm: 'end norm', theVector: 'the vector',
     // notation (operators.js NOTATION), keyed by its symbol
     '‥': 'to', '∖': 'set minus', '⊆': 'is a subset of or equal to', '⊂': 'is a subset of', '⊇': 'is a superset of or equal to',
     '⊃': 'is a superset of', '⊊': 'is a proper subset of', '⊈': 'is not a subset of or equal to', '⊄': 'is not a subset of',
@@ -245,6 +245,7 @@ class Speaker {
         const primes = /′+$/.exec(v);
         if (primes) return `${this.symbol(v.slice(0, -primes[0].length))} ${this.primes(primes[0].length)}`;
         if (v.endsWith('⁻¹')) return `${this.symbol(v.slice(0, -2))} ${w.inverse}`;
+        if (/^\\[A-Za-z]+$/.test(v)) return v.slice(1);   // a LaTeX command MathZetta doesn't know (\foo): its name, without the backslash
         return v;
     }
 
@@ -362,6 +363,10 @@ class Speaker {
             case 'abs':
                 return [me(w.absoluteValue), ...this.contents(a, 'endAbsoluteValue')];
             case 'norm':
+                // ‖(3, 4)‖, ‖[3, 4]‖: a vector's entries (two of them in brackets are an interval anywhere else)
+                if (a.type === 'op' && (a.op === '()' || (a.op === '[]' && !matrixRows(a))) && a.args.length >= 2) {
+                    return [me(w.norm), this.seg(a, w.theVector), ...this.arguments(a.args), ...(this.audio ? this.closer(a, 'endNorm') : this.pauseAfter(a))];
+                }
                 return [me(w.norm), ...this.contents(a, 'endNorm')];
             case 'floor':
                 return [me(w.floor), ...this.contents(a, 'endFloor')];
@@ -549,7 +554,8 @@ class Speaker {
         const w = this.w;
         const me = (text) => this.seg(node, text);
         // a power of a power is fenced off for the ear: (e^-x)^2 is not e^(-x^2)
-        const fenceBase = this.isCompound(base) || this.isCall(base) || (base.type === 'number' && base.value.startsWith('-')) || base.type === 'op' && base.op === '/'
+        // …and so is a name with its bracket, as a call is: E[X]^2 is "the quantity E of X, squared", E[X^2] "E of X squared"
+        const fenceBase = this.isCompound(base) || this.isCall(base) || Boolean(writtenBrackets(base)) || (base.type === 'number' && base.value.startsWith('-')) || base.type === 'op' && base.op === '/'
             || (this.audio && base.type === 'op' && (base.op === '^' || base.op === 'neg' || isMinusOneTimes(base)));   // (-x)^2 is not -x^2
         const spokenBase = fenceBase ? [me(w.quantity), ...this.speak(base), ...this.closer(base, 'endQuantity')] : this.speak(base);
         // sin^2 x: "sine squared of x"

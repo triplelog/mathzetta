@@ -7,7 +7,8 @@ Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@math
 Not published yet. Notation from papers and blog posts — set theory, norms,
 ranges, probability — that was read as products of unknown names, or drawn without the brackets it was written with.
 `test/cases/notation.tsv` has what now reads; docs/how-it-works.md ("Known gaps") what still doesn't. Existing input
-reads as it did: no test expectation changed.
+reads as it did, with two exceptions (a bar in a probability's brackets, and a power on a name's bracket, both below):
+no other test expectation changed.
 
 - **A name against a bracket keeps the bracket: `P(c_i)`, `L(\gamma)`, `w_i(g)`, `\hat{p}_s(g)`, `E[X]`,
   `E[X]^2`, `d(g, x_i)`.** MathZetta can't know P is a function, so these stay products (`P c i _ *`), but they were
@@ -15,28 +16,45 @@ reads as it did: no test expectation changed.
   `'cross'` are for · and ×), and LaTeX, MathML, text, speech ("P of c sub i") and Inline Math write it. Not after a
   number or a bracket, not around a sum (`x(x + 1)` is as it was). A bracket after a subscript belongs to the whole
   name: `w_i(g)` was read as w with the subscript i(g).
+- **A power on a name's bracket is of the two together: `E[X]^2` is (E · X)², `E X * 2 ^`** — it was E · X²
+  (`E X 2 ^ *`), the same as `E[X^2]`, so `E[X^2] - E[X]^2` came to 0. `P(c_i)^2`, `L(\gamma)^2` and `w_i(g)^2`
+  likewise; speech says "the quantity E of X, squared". Only the name takes the bracket (`2P(c_i)^2` is
+  2 · (P · cᵢ)²), and a bracket that is not a name's is as it was (`2(x)^3`, `x(x + 1)^2`, `e(x)^2`). This and the
+  bar in a probability's brackets are the two readings that change for existing input.
 - **Sets:** `\setminus` (`∖`, with a value for written-out sets), `\subseteq` `\subset` `\supseteq` `\supset`
   `\subsetneq` `\nsubseteq` `\not\subset` `\ni`; `\{c_i\}` is a set of one (it lost its braces); `\mid` outside
-  set braces is "given" (`∣`), and in LaTeX so is a bar in the brackets of `P`, `p`, `E`, `\Pr`.
+  set braces is "given" (`∣`), and so is a bar in the brackets of `P`, `p`, `Pr`, `E`, `Var`, `Cov` or `H` — in LaTeX
+  or not, with a subscript or a mark on the name, whatever the brackets hold: `P(A | B)`, `E[f(X) | Y = y]`,
+  `p_\theta(x | y)`, `P(|X| > 2 | Y)` (paired bars are still absolute values). The word reads too: `P(A given B)`.
+  After any other name a bar is "or" as before (`q(z | x)`: write `\mid` or `given`). `P(A | B)` typed without LaTeX
+  was P · (A or B): with the power on a name's bracket, below, the other reading that changes for existing input.
 - **Norms:** `\|x\|`, `\lVert x \rVert`, `\left\| x \right\|`, `‖x‖` are `x norm` (|x| for a number, a vector's
-  length); they were a stray backslash and an absolute value.
+  length); they were a stray backslash and an absolute value. One bar between two operands is ∥ (`D(P \| Q)`); bars
+  pair up only inside their own bracket and on one side of a relation, so `D(P \| Q) + D(R \| S)` is two
+  divergences. A norm that is opened and never closed is refused.
 - **Ranges and dashes:** `0.67\text{–}0.71`, `0.67\text{-}0.71` and `0.67 to 0.71` (the word between two numbers)
   are the range `0.67 0.71 ‥`. An en or em dash between operands is a minus:
   `5 – 3` was read as 5 · (−3).
 - **Notation with no value** (`NOTATION`, a new export; `operator(op).notation`): `∼ ∝ ≅ ⊥ ∥ ≪ ≫ ↦ ← ⊗ ⊙ ∘` and the
   set relations. Displays write the symbol; the code outputs and `evaluate` refuse it by name.
 - **One-sided relations** at the start or the end of the input: `\le 4`, `\approx 3.14`, `x =` (the missing side is
-  the symbol `\blank`, drawn as nothing).
+  the symbol `\blank`, drawn as nothing). The outputs that need a value refuse one in words ("No SQL for a relation
+  with one side missing"), `evaluate` and `calculate` too.
 - **Subscripts:** `x_{i,j}` (a list under `_`; it was refused), `q_{(1)}` keeps its brackets, and text writes a
   compound subscript in braces (`w_{t + 1}`: it wrote `w_t + 1`).
 - **Letters:** `\mathcal{L}`, `\mathbb{E}`, `\mathfrak{g}`, `\boldsymbol{\beta}` are written back by LaTeX as they
   were (as are `\hat{p}`, `\bar{x}`, `\vec{v}`: they were `\operatorname{hat}(p)`), drawn by MathML with
   `mathvariant` and by Inline Math as Unicode's letters; `∂ ∇ ∀ ∃ ℓ ⊤ ⋃ ⋂ △` are read as letters; `\max_{a \in A}`,
-  `\arg\max_\theta`, `\sup_x` are names with a subscript. `\leftarrow` is no longer read as `\le` and `ftarrow`.
+  `\arg\max_\theta`, `\sup_x` are names with a subscript (text writes `max_{a ∈ A} Q(a)`, without a backslash or a
+  sign, and that reads back). `\leftarrow` is no longer read as `\le` and `ftarrow`.
 - **Inline Math:** all of the above drawn (double bars for a norm, `.mv-alt` for the other alphabets, a space instead
   of a dot between a number and a unit, `85 mi`); a LaTeX command MathZetta doesn't know is shown as typed
   (`.mv-unknown`) instead of as an upright word between dots.
-- **MathZetta CAS:** the new operators are in its table (`src/ops.js`), carried and not rewritten.
+- **Speech:** the norm of a vector written `(3, 4)` or `[3, 4]` is "the norm of the vector 3, 4" (two entries in
+  brackets are an interval anywhere else); a LaTeX command MathZetta doesn't know is said by its name (`\foo` is
+  "foo").
+- **MathZetta CAS:** the new operators are in its table (`src/ops.js`), carried and not rewritten, and its own text
+  format writes them as they are on paper (`a ∥ b`, `A ⊆ B`, `‖x‖`, `≤ 4`).
 - Sizes: `mathzetta.min.js` 273.9 → 283.4 KB (+3.5%), `mathzetta.core.min.js` 85.7 → 91.0 KB;
   `inlinemath.global.min.js` 216.7 → 227.4 KB (+4.9%; 73.7 → 77.5 KB gzipped), `inlinemath.css` 11.5 → 12.4 KB.
 

@@ -49,7 +49,7 @@ a function.
 | `x(x+1)`, `x(x)`, `e(x+1)` | x · (x + 1), x · x, e · (x + 1) | Anything more inside, the same letter, or `e` is a product. Use `names: ['x']` to make `x` a function. |
 | `ab(c)` | a · b(c) | Only the last letter is the function. |
 | `P(c_i)`, `L(\gamma)`, `w_i(g)`, `E[X]` | P · cᵢ, L · γ, wᵢ · g, E · X — products, written with their brackets | MathZetta can't know P is a function, so the value is a product; the displays keep the bracket and say "P of c sub i" (docs/postfix.md, "What is kept beside the postfix"). Use `names: ['P']` for a real call. |
-| `E[X]^2` | E · X², written E[X]² | As `x(y)^2` is x · y². |
+| `E[X]^2`, `P(c_i)^2` | (E · X)², (P · cᵢ)², written E[X]² and P(cᵢ)² | The power is of the name with its bracket, so `E[X]^2` is not `E[X^2]` (E · X²). A bracket that is not a name's keeps the power to itself: `2(x)^3` is 2 · x³, `x(x + 1)^2` is x · (x + 1)². |
 
 ### Side by side: implicit products and division
 
@@ -108,9 +108,12 @@ Writing two things side by side multiplies them with the same priority as `*` an
 | `5 – 3`, `0.67–0.71` | 5 − 3, 0.67 − 0.71: an en or em dash between operands is a minus |
 | `0.67\text{–}0.71`, `0.67\text{-}0.71`, `3\text{ to }5`, `3 to 5` | the range 0.67–0.71 (`‥`): a dash marked as text is never a minus, and `to` between two numbers is a range (`x to 5` is still x·t·o·5) |
 | `P(A \mid B)`, `a \mid b` | A given B (`∣`); `\mid` inside `\{ \}` is still "such that" |
-| `P(A \| B) = \frac{1}{2}` | A given B: in LaTeX, a bar in the brackets of `P`, `p`, `E`, `\Pr` or `\mathbb{P}` |
-| `P(A \| B)` with no LaTeX in it | P · (A or B), as `a \| b` everywhere |
+| `P(A \| B)`, `E[X \| Y]`, `p_\theta(x \| y)`, `Var(X \| Y)`, `H(X \| Y)` | A given B: one bar in the brackets of `P`, `p`, `Pr`, `E`, `Var`, `Cov` or `H` — bare, with a subscript, or under a mark or another alphabet (`\hat{p}`, `\mathbb{E}`) — in LaTeX or not, whatever the brackets hold (`P(f(x) \| \theta)`) |
+| `P(\|X\| > 2 \| Y)`, `E[\|X\|]` | bars in pairs are still absolute values; the one left over is the "given" |
+| `P(A given B)` | the same: the word between two operands is `∣` (it is what speech says) |
+| `q(z \| x)`, `f(a \| b)`, `P(A \|\| B)` | "or", as `a \| b` everywhere: after any other name write `\mid` or `given` |
 | `\\|a\\|\\|b\\|`, `D(P \\| Q)` | ‖a‖ · ‖b‖; P ∥ Q (one bar between two operands) |
+| `D(P \\| Q) + D(R \\| S)`, `a \\| b & c \\| d` | two ∥: bars pair up only inside their own bracket, and on one side of a relation or an "and" |
 | `\{c_i\}`, `{c_i}` | the set holding cᵢ; plain braces around one thing are a group, cᵢ |
 | `x_{i,j}`, `q_{(1)}` | x with the subscripts i, j; q with the subscript (1), brackets kept |
 | `\le 4`, `x \approx` | a relation with a side missing, at the start or the end only |

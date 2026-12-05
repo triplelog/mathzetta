@@ -500,7 +500,9 @@ class Layout {
         }
         // (sin x)^{1/2}: a named function keeps its own name outside the brackets only as sin²x.
         if (writtenBrackets(node)) return this.script(this.fence(this.render(a, { ...ctx, forceParens: false }), ...writtenBrackets(node)), exponent(), ctx);   // E[X]², as written
-        const fenceBase = needsBrackets(node, a, 'left') || (a.type === 'number' && a.value.startsWith('-')) || a.op === '/' || NAMED.includes(a.op)
+        // E[X]², P(cᵢ)²: a name with its bracket (a product MathZetta marked) is bracket enough
+        const ownBracket = a.type === 'op' && a.op === '*' && Boolean(writtenBrackets(a));
+        const fenceBase = (needsBrackets(node, a, 'left') && !ownBracket) || (a.type === 'number' && a.value.startsWith('-')) || a.op === '/' || NAMED.includes(a.op)
             || BIG_OPERATORS.includes(a.op);   // (∫x dx)², (∑ i)²: the exponent would sit on the body
         const base = fenceBase ? this.fence(this.render(a, ctx)) : this.render(a, { ...ctx, forceParens: true });
         return this.script(base, exponent(), ctx);

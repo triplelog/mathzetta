@@ -34,7 +34,7 @@
  */
 
 import { asTree, firstVariable, walk } from './tree.js';
-import { expandChain, percentDecimal, setCondition, isStartsWith } from './common.js';
+import { expandChain, percentDecimal, setCondition, isStartsWith, BLANK, BLANK_REFUSED } from './common.js';
 import { matrixArithmetic, isMatrixValue, isVectorValue } from './matrix.js';
 import { evaluate as floatEvaluate } from './evaluate.js';
 import { parseTree, setBlockHandler } from './parse/index.js';
@@ -1708,6 +1708,8 @@ function formatBig(v, o) {
 export function calculate(input, scope = {}, options = {}) {
     if (depth === 0) steps = 0;   // before the scope is read: reading big numbers is charged too
     const tree = typeof input === 'string' ? parseTree(input) : asTree(input);
+    // ≤ 4, x =: a relation with a side missing has nothing to work out (said in words, before anything is counted)
+    walk(tree, (n) => { if (n.type === 'symbol' && n.value === BLANK) throw new Error(`no value for ${BLANK_REFUSED}`); });
     const env = {};
     for (const [k, val] of Object.entries(scope)) env[k] = fromJS(val);
     depth++;

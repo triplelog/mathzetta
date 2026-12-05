@@ -314,10 +314,15 @@ export function writtenBrackets(node) {
 
 /** \max and \min as names: the max of \max_{a ∈ A} Q, with what it ranges over as its subscript. */
 export const OPERATOR_NAMES = { '\\max': 'max', '\\min': 'min' };
+/** max, min, argmax, argmin, sup, inf as a name (with what it ranges over under it: \max_{a ∈ A}), not the function. */
+export const isOperatorName = (node) => (node.type === 'op' && node.op === '_' ? isOperatorName(node.args[0])
+    : node.type === 'symbol' && (node.value in OPERATOR_NAMES || /^(argmax|argmin|sup|inf)$/.test(node.value)));
 Object.setPrototypeOf(OPERATOR_NAMES, null);   // looked up by what an expression holds: `constructor` finds nothing
 
 /** The symbol that stands for a missing side of a relation: ≤ 4 is `\blank 4 ≤`. Drawn as nothing. */
 export const BLANK = '\\blank';
+/** What an output that needs a value says of it: "No JavaScript for a relation with one side missing (≤ 4)". */
+export const BLANK_REFUSED = 'a relation with one side missing';
 
 /** Small non-negative whole number literal, as a number, else NaN. */
 export function smallWhole(node, limit) {

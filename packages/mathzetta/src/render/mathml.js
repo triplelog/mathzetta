@@ -116,7 +116,7 @@ function operation(node) {
         case '/':
             return el('mfrac', node, render(a) + render(b));
         case '^': {
-            const bracketBase = needsBrackets(node, a, 'left') || startsWithSign(a);
+            const bracketBase = (needsBrackets(node, a, 'left') && !writtenBrackets(a)) || startsWithSign(a);   // E[X]^2: its own bracket
             if (node.written === '[]') return el('msup', node, fenced(render(a), '[', ']') + render(b));   // E[X]^2, as written
             return el('msup', node, (bracketBase || node.written === '()' ? fenced(render(a)) : render(a)) + render(b));
         }

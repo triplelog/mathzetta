@@ -216,7 +216,8 @@ class Parser {
     pipe(bar = '|') {
         if ((bar === '|' ? this.absDepth : this.normDepth) > 0) return null;   // it closes the absolute value
         let remaining = 0;
-        for (let i = this.pos; i < this.tokens.length; i++) if (this.tokens[i] === bar) remaining++;
+        if (bar === NORM_BAR) remaining = this.normBarsAhead();
+        else for (let i = this.pos; i < this.tokens.length; i++) if (this.tokens[i] === bar) remaining++;
         const double = bar === '|' && this.peek(1) === '|';
         if (remaining % 2 === 0 && !double && this.startsOperand(this.peek(1))) {
             return this.implicit(bar, false);   // |a||b|: a second absolute value
@@ -233,6 +234,24 @@ class Parser {
                 this.emit('|');
             },
         };
+    }
+
+    /**
+     * The ‖ from here on that could pair with this one: those in the same bracket (D(P ‖ Q) + D(R ‖ S) has one in
+     * each, so each is "parallel", not the opening of a norm), and on this side of a relation, "and" or a comma (a
+     * norm holds a sum or a product, never a statement: a ‖ b & c ‖ d is two statements).
+     */
+    normBarsAhead() {
+        let count = 0, depth = 0;
+        for (let i = this.pos; i < this.tokens.length; i++) {
+            const t = this.tokens[i];
+            if (isOpener(t)) depth++;
+            else if (isCloser(t)) { if (--depth < 0) break; }
+            else if (depth > 0) continue;
+            else if (t === NORM_BAR) count++;
+            else if (PARSE_PRECEDENCE[t] !== undefined && PARSE_PRECEDENCE[t] < PARSE_PRECEDENCE['+'] && !isFunction(t)) break;
+        }
+        return count;
     }
 
     /**
@@ -361,7 +380,8 @@ class Parser {
         this.normDepth++;
         this.parseExpression(0);
         this.normDepth--;
-        if (this.peek() === NORM_BAR) this.next();
+        if (this.peek() !== NORM_BAR) throw new Error('A norm opened with ‖ is not closed');
+        this.next();
         this.emit('norm');
     }
 

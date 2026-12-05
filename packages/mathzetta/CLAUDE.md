@@ -39,6 +39,8 @@ Rebuild after changing `src/`: the website's pages, tabc/sqldn and `npm test` (p
   JavaScript's inline helpers from `src/js-helpers.js`). A renderer that starts writing something new fails
   test/unit/roundtrip.test.js until the parser reads it back — keep writer and reader in step.
   test/cases/calculus.tsv holds the Calculus I inputs and how a person reads them.
+  `parse/given.js` is a pass over the tokens: one bar in the brackets of P, p, Pr, E, Var, Cov or H is "given" (`∣`);
+  after any other name a bar stays "or" — a new name goes in its `NAMES`, with a row in test/cases/notation.tsv.
   `parseSteps(text)` shows every stage; use it to debug an input.
   `{{…}}` blocks are filled by the handler set with `setBlockHandler()`; loading `src/calculate.js` sets it.
 - `src/tree.js` — tree ⇄ postfix. Node `id` = postfix index; every outputter and Inline Math use it.

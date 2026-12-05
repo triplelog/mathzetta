@@ -52,7 +52,7 @@ const PROPERTIES = [
 // Every rewrite below needs one of these words (`and`/`or`: `x > 3 and < 7`). Most input has none, and
 // the hundred-odd regexes are most of the time parse() takes: test once, skip them all. A new phrase
 // needs one of its words here (parse.test.js checks every phrase in the tables does).
-export const TRIGGER = /(?<![A-Za-z])(?:is|between|exceeds|equals?|does|doesn't|least|most|than|divides|and|or|of|to|squared|cubed|twice|percent|by|over|times|plus|minus|modulo)(?![A-Za-z])/i;
+export const TRIGGER = /(?<![A-Za-z])(?:is|between|exceeds|equals?|does|doesn't|least|most|than|divides|and|or|of|to|squared|cubed|twice|percent|by|over|times|plus|minus|modulo|given)(?![A-Za-z])/i;
 
 /** Every phrase the rewrites below read (test/unit/parse.test.js checks each has a TRIGGER word). */
 export const PHRASES = [
@@ -61,7 +61,7 @@ export const PHRASES = [
     'is within', 'is a whole number', 'is not a whole number', 'is a multiple of', 'is divisible by', 'divides', 'is even', 'is odd', 'is not in', 'is in', 'is an element of',
     'is not', 'is', 'and <', 'or >', 'the absolute value of', 'the square root of', 'the cube root of', 'to the power of',
     'to the third', 'to the n', 'squared', 'cubed', 'half of', 'twice', 'percent', 'divided by', 'over', 'multiplied by',
-    'times', 'plus', 'minus', 'modulo',
+    'times', 'plus', 'minus', 'modulo', 'given',
 ];
 
 export function englishRewrites(text) {
@@ -136,7 +136,8 @@ export function englishRewrites(text) {
     t = t.replace(/(?<![\w.])(\d+(?:\.\d+)?%?)\s+to\s+(?=-?\.?\d)/gi, '$1‥');
     // between two operands only, so a name like `times` or `plus` alone stays a name
     const between = (words) => new RegExp(String.raw`(?<=[\w.′)\]}]\s+)${W(words)}(?=\s+[\w.(\[{-])`, 'gi');
-    for (const [words, symbol] of [['divided by', '/'], ['over', '/'], ['multiplied by', '*'], ['times', '*'], ['plus', '+'], ['minus', '-'], ['modulo', 'mod']]) {
+    for (const [words, symbol] of [['divided by', '/'], ['over', '/'], ['multiplied by', '*'], ['times', '*'], ['plus', '+'], ['minus', '-'], ['modulo', 'mod'],
+        ['given', '∣']]) {   // P(A given B), as speech says it: the same ∣ as \mid
         t = t.replace(between(words), ` ${symbol} `);
     }
     return t;

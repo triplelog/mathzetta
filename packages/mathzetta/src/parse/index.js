@@ -15,6 +15,7 @@ import { isOperatorWord, WRITTEN_TIMES, WRITTEN_POWERS, SET_OPEN } from './vocab
 import { restoreStrings, swapInStrings } from './clean/strings.js';
 import { tokenize, PROTECTED } from './tokenize.js';
 import { toRawPostfix } from './parser.js';
+import { givenBars } from './given.js';
 import { buildTree } from './build.js';
 import { toPostfix, fromPostfix, walk } from '../tree.js';
 
@@ -61,6 +62,9 @@ function protectNames(text, names = [], values = []) {
         text = text.replace(new RegExp(`(?<![A-Za-z_])${escaped}(?![A-Za-z0-9_])(\\s*)(\\(?)`, 'g'),
             (whole, space, bracket) => placeholder(name) + (bracket ? ' * (' : space));
     }
+    // max_{a ∈ A} Q(a), min_x f(x) written plainly (as toText writes them): the same names. After the caller's own
+    // names (max_speed may be one); max(a, b), with brackets, is still the function
+    text = text.replace(/(?<![A-Za-z0-9_\\])(max|min)\s*(?=_)/g, (whole, plain) => placeholder('\\' + plain));
     return { text, protectedNames };
 }
 
@@ -99,9 +103,6 @@ function latexNotation(text) {
     // 0.67\text{–}0.71, 3\text{ to }5, 2\textendash 4: a range (a bare dash between numbers is a minus)
     text = text.replace(/(?<=[\d)}%])\s*(?:\\text\s*\{\s*(?:–|—|--?|to)\s*\}|\\text(?:en|em)dash(?![A-Za-z]))\s*(?=[\d.(\\+-])/g, '‥');
     text = setsOfOne(text);
-    // P(A | B), E[X | Y], \Pr(X | Y): a bar in the brackets of a probability or an expectation is "given"
-    text = text.replace(/(?<![A-Za-z\\])(?:[PpE]|\\Pr|\\mathbb\s*\{\s*[PE]\s*\})\s*(?:\\left\s*)?[([]([^()[\]|]*)\|(?!\|)([^()[\]|]*)(?=(?:\\right\s*)?[)\]])/g,
-        (whole, before, after) => whole.replace(`${before}|${after}`, `${before}\\mid ${after}`));
     // (f \circ g)(x): f of g of x, as far as the brackets go
     text = text.replace(/\(\s*([A-Za-z])\s*\\circ\s*([A-Za-z])\s*\)\s*\(([^()]*)\)/g, '$1($2($3))');
     return text;
@@ -207,7 +208,8 @@ export function parseSteps(expression, options = {}) {
         steps.mode = mode;
         steps.cleaned = plainTimes(restore([cleaned])[0]);
         steps.cleanSteps = cleanSteps.map(([name, text]) => [name, plainTimes(text)]);
-        const tokens = tokenize(cleaned, mode);
+        // P(A | B), E[X | Y]: a bar in the brackets of a probability is "given" (parse/given.js)
+        const tokens = givenBars(tokenize(cleaned, mode), (t) => protectedNames.get(t) ?? t);
         steps.tokens = tokens.map(plainTimes);
         const raw = restore(toRawPostfix(tokens, mode));
         steps.rawPostfix = raw.map(plainTimes);

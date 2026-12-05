@@ -164,7 +164,7 @@ function operation(node, render) {
         case '^': {
             const base = render(a);
             const exponent = render(b);
-            const bracketBase = needsBrackets(node, a, 'left') || base.startsWith('-');
+            const bracketBase = (needsBrackets(node, a, 'left') && !writtenBrackets(a)) || base.startsWith('-');   // E[X]^2: its own bracket
             if (node.written === '[]') return `\\left[${base}\\right]^${exponent.length > 1 ? `{${exponent}}` : exponent}`;   // E[X]^2, as written
             return `${bracketBase || node.written === '()' ? paren(base) : base}^${exponent.length > 1 ? `{${exponent}}` : exponent}`;
         }

@@ -445,14 +445,33 @@ suite('as written: a name against a bracket keeps the bracket (beside the postfi
         for (const input of ['2(x)', '(a+b)(c)', 'x(x)', 'e(x)']) eq(parseSteps(input).written, {}, input);
         eq(toText('2P(c_i)'), '2 * P(c_i)');   // the name is the last factor
     });
-    test('a power on the bracket: E[X]^2 is E · X², written E[X]^2', () => {
-        eq(parse('E[X]^2'), ['E', 'X', '2', '^', '*']);
-        eq(shown('E[X]^2').slice(0, 2), ['E\\left[X\\right]^2', 'E[X]^2']);
+    test('a power on a name\'s bracket is of the two together: E[X]^2 is (E · X)², written E[X]^2', () => {
+        eq(parse('E[X]^2'), ['E', 'X', '*', '2', '^']);
+        eq(parseSteps('E[X]^2').written, { 2: '[]' });
+        eq(shown('E[X]^2'), ['E\\left[X\\right]^2', 'E[X]^2', 'the quantity E of X, squared']);
+        // …so it is not E[X^2], in the postfix or to the ear, and their difference is not 0
+        eq(parse('E[X^2]'), ['E', 'X', '2', '^', '*']);
+        eq(toSpeech('E[X^2]'), 'E of X squared');
+        eq(parse('E[X^2] - E[X]^2'), ['E', 'X', '2', '^', '*', 'E', 'X', '*', '2', '^', '-']);
+        eq(evaluate('E[X^2] - E[X]^2', { E: 2, X: 3 }), 18 - 36);
+        eq(shown('P(c_i)^2'), ['P\\left(c_{i}\\right)^2', 'P(c_i)^2', 'the quantity P of c sub i, squared']);
+        eq(parse('P(c_i)^2'), ['P', 'c', 'i', '_', '*', '2', '^']);
+        // only the name takes the bracket: what stands before it is a factor in front, what follows the power one beside it
+        eq(parse('2P(c_i)^2'), ['2', 'P', 'c', 'i', '_', '*', '2', '^', '*']);
+        eq(toText('2P(c_i)^2'), '2 * P(c_i)^2');
+        eq(parse('E[X]^2 y'), ['E', 'X', '*', '2', '^', 'y', '*']);
+        eq(toMathML('E[X]^2').includes('<mo>[</mo>') && !toMathML('E[X]^2').includes('<mo>(</mo>'), true);
+        // a bracket that is not a name's is as it was: the power on the bracket alone
+        eq(parse('2(x)^3'), ['2', 'x', '3', '^', '*']);
+        eq(parse('x(a+b)^2'), ['x', 'a', 'b', '+', '2', '^', '*']);
+        eq(parse('e(x)^2'), ['e', 'x', '2', '^', '*']);
+        eq(parse('f(x)^2'), ['x', '1', '\\:f', '2', '^']);   // a call, as before
         eq(toText('P(A)^2'), 'P(A)^2');
         eq(parseSteps('x(a+b)^2').written, {});   // a sum keeps its own brackets
     });
     test('the text reads back the same, marks and all', () => {
-        for (const input of ['P(c_i)', 'w_i(g)', 'E[X]', 'E[X]^2', 'd(g, x_i)', '2P(c_i)', 'P(A \\mid B)', '\\max_{a \\in A} Q(s, a)']) {
+        for (const input of ['P(c_i)', 'w_i(g)', 'E[X]', 'E[X]^2', 'E[X^2] - E[X]^2', 'P(c_i)^2', '2P(c_i)^2', 'E[X]^2 y', 'E[X]^{n+1}', 'e(x)^2', 'd(g, x_i)', '2P(c_i)', 'P(A \\mid B)',
+            '\\max_{a \\in A} Q(s, a)', '2 \\max_x f(x)', '\\arg\\max_\\theta L(\\theta)', '\\sup_x f(x)', 'D(P \\| Q) + D(R \\| S)']) {
             const first = parseSteps(input);
             const again = parseSteps(toText(input));
             eq([again.postfix, again.written], [first.postfix, first.written], input);
@@ -476,6 +495,26 @@ suite('notation: sets of one, norms, ranges, one-sided relations', () => {
         eq(parse('\\|x\\|'), ['x', 'norm']);
         eq(parse('\\|a\\|\\|b\\|'), ['a', 'norm', 'b', 'norm', '*']);
         eq(parse('\\left\\| x - y \\right\\|^2'), ['x', 'y', '-', 'norm', '2', '^']);
+        // a vector in a norm is its entries: two of them in brackets are an interval anywhere else
+        eq(toSpeech('\\|(3, 4)\\|'), 'the norm of the vector 3, 4');
+        eq(toSpeech('\\|[3, 4, 12]\\|'), 'the norm of the vector 3, 4, 12');
+        eq(toAudioSpeech('\\|(3, 4)\\|^2'), 'the quantity the norm of the vector 3, 4, end norm, end quantity, squared');
+        eq(toSpeech('\\|x\\|'), 'the norm of x');
+        eq([toSpeech('(3, 4)'), toSpeech('[3, 4]')], ['the open interval from 3 to 4', 'the closed interval from 3 to 4']);
+        // bars pair up inside their own bracket: two divergences are two ∥ (they were D · P · ‖Q‖ and D(R ∥ S))
+        eq(parse('D(P \\| Q) + D(R \\| S)'), ['D', 'P', 'Q', '∥', '*', 'D', 'R', 'S', '∥', '*', '+']);
+        eq(parse('D(P \\| Q) + \\|x\\|'), ['D', 'P', 'Q', '∥', '*', 'x', 'norm', '+']);
+        // …and on one side of a relation or an "and": a norm holds a sum or a product, never a statement
+        eq(parse('a \\| b & c \\| d'), ['a', 'b', '∥', 'c', 'd', '∥', '&']);
+        eq(parse('\\|x - y\\| \\le \\|x\\| + \\|y\\|'), ['x', 'y', '-', 'norm', 'x', 'norm', 'y', 'norm', '+', '≤']);
+        eq(parse('\\|x\\| = \\|y\\|'), ['x', 'norm', 'y', 'norm', '=']);
+        // a number or a letter against a norm is still a product
+        eq(parse('\\lambda \\|w\\|^2'), ['λ', 'w', 'norm', '2', '^', '*']);
+        eq(parse('a \\|x\\| b \\|y\\|'), ['a', 'x', 'norm', '*', 'b', '*', 'y', 'norm', '*']);
+        eq(parse('\\| \\|x\\| y \\|'), ['x', 'norm', 'y', '*', 'norm']);
+        eq(parse('f(\\|x\\|, \\|y\\|)'), ['x', 'norm', 'y', 'norm', '2', '\\:f']);
+        // a norm that is opened is closed
+        throws(() => parse('\\| x'), /A norm opened with ‖ is not closed/);
         eq(parse('D(P \\| Q)'), ['D', 'P', 'Q', '∥', '*']);
         eq(evaluate('\\|[3, 4]\\|'), 5);
         eq(evaluate('\\|-3\\|'), 3);
@@ -506,7 +545,25 @@ suite('notation: sets of one, norms, ranges, one-sided relations', () => {
         throws(() => parse('(\\le 4)'), /missing an operand/);
         throws(() => parse('x + \\le 4'), /missing an operand/);
         throws(() => parse('\\le'), /missing an operand/);
-        throws(() => evaluate('\\le 4'), /No value for/);
+        // an output that needs a value says what is wrong, in words: never the private name of the missing side
+        throws(() => evaluate('\\le 4'), /^Can't evaluate a relation with one side missing$/);
+        throws(() => calculate('\\le 4'), /^no value for a relation with one side missing$/);
+        throws(() => calculate('x ='), /one side missing/);
+        eq(calculate('2 + 3').text, '5');   // (the refusal leaves the calculator as it was)
+        for (const [write, name] of [[toJavaScript, 'JavaScript'], [toPython, 'Python'], [toSQL, 'SQL'], [toExcel, 'spreadsheet formula'], [toGLSL, 'GLSL']]) {
+            for (const input of ['\\le 4', 'x =', 'x \\approx']) {
+                let said = '';
+                try { write(input); } catch (e) { said = e.message; }
+                eq(said, `No ${name} for a relation with one side missing`, `${name}: ${input}`);
+            }
+        }
+    });
+    test('a LaTeX command MathZetta does not know is said by its name', () => {
+        eq(toSpeech('\\foo + 1'), 'foo plus 1');
+        eq(toAudioSpeech('\\foo + 1'), 'foo plus 1');
+        eq(toSpeech('\\alpha + \\foo_1'), 'alpha plus foo sub 1');
+        eq(toText('\\foo + 1'), '\\foo + 1');   // text and LaTeX keep it as typed: it reads back
+        eq(parse(toText('\\foo + 1')), parse('\\foo + 1'));
     });
     test('several subscripts are a list; brackets written inside the braces stay', () => {
         eq(parse('x_{i,j}'), ['x', 'i', 'j', '2', '{}', '_']);
@@ -517,16 +574,53 @@ suite('notation: sets of one, norms, ranges, one-sided relations', () => {
         eq(toText('w_{t+1}'), 'w_{t + 1}');
         eq(parse(toText('w_{t+1}')), parse('w_{t+1}'));
     });
-    test('a bar in the brackets of P, p, E or \\Pr is "given" in LaTeX; in plain text | is still "or"', () => {
+    test('a bar in the brackets of P, p, Pr, E, Var, Cov or H is "given", in LaTeX or not; after any other name | is still "or"', () => {
         eq(parse('P(A | B) = \\frac{1}{2}'), ['P', 'A', 'B', '∣', '*', '1', '2', '/', '=']);
         eq(parse('\\Pr(X | Y)').includes('∣'), true);
-        eq(parse('P(A | B)'), ['P', 'A', 'B', '|', '*']);
-        eq(parse('\\frac{1}{2} f(a | b)').includes('|'), true);   // not after f
+        eq(parse('P(A | B)'), ['P', 'A', 'B', '∣', '*']);                     // no LaTeX needed
+        eq([toLaTeX('P(A | B)'), toText('P(A | B)'), toSpeech('P(A | B)')], ['P\\left(A \\mid B\\right)', 'P(A ∣ B)', 'P of the quantity A given B']);
+        eq(parse('E[X | Y]'), ['E', 'X', 'Y', '∣', '*']);
+        for (const input of ['p_\\theta(x | y)', 'P_i(A | B)', 'H(X | Y)', 'Var(X | Y)', '\\mathrm{Var}(X | Y)', 'Cov(X, Y | Z)', '\\mathbb{E}[X | Y]', '\\hat{p}(x | y)', 'Pr(A | B)',
+            'E_{x \\sim p}[f(x) | y]', 'P\\left(A | B\\right)', '2P(A | B)']) {
+            eq([parse(input).includes('∣'), parse(input).includes('|')], [true, false], input);
+        }
+        // whatever the brackets hold: brackets of their own, a relation
+        eq(parse('P(f(x) | \\theta)'), ['P', 'x', '1', '\\:f', 'θ', '∣', '*']);
+        eq(parse('E[f(X) | Y = y]'), ['E', 'X', '1', '\\:f', 'Y', 'y', '=', '∣', '*']);
+        eq(parse('P(A | B) = \\frac{P(B | A) P(A)}{P(B)}').filter((t) => t === '∣').length, 2);
+        // bars in pairs are still absolute values; the one left over is the "given"
+        eq(parse('E[|X|]'), ['E', 'X', 'abs', '*']);
+        eq(parse('P(|X| > 2 | Y)'), ['P', 'X', 'abs', '2', '>', 'Y', '∣', '*']);
+        eq(parse('P(A | |X| > 2)'), ['P', 'A', 'X', 'abs', '2', '>', '∣', '*']);
+        eq(parse('E[|X| | |Y|]'), ['E', 'X', 'abs', 'Y', 'abs', '∣', '*']);
+        // the word, which is what speech says: it reads back
+        eq(parse('P(A given B)'), ['P', 'A', 'B', '∣', '*']);
+        eq(parse('E[X given Y = y]'), parse('E[X | Y = y]'));
+        eq(parse('given + 1'), ['given', '1', '+']);                          // alone it is a name
+        // not after another name, not doubled, not outside the bracket: "or", as everywhere
+        eq(parse('\\frac{1}{2} f(a | b)').includes('|'), true);
+        eq(parse('q(z | x)'), ['q', 'z', 'x', '|', '*']);
+        eq(parse('q(z \\mid x)'), ['q', 'z', 'x', '∣', '*']);
+        eq(parse('P(A || B)'), ['P', 'A', 'B', '|', '*']);
+        eq(parse('P(A or B)'), ['P', 'A', 'B', '|', '*']);
+        eq(parse('P(A | B) | C'), ['P', 'A', 'B', '∣', '*', 'C', '|']);
+        eq(parse('a | b'), ['a', 'b', '|']);
+        eq(parse('if(a | b, 1, 2)'), ['a', 'b', '|', '1', '2', '?:']);
         eq(toSpeech('a \\mid b'), 'a divides b');
+        // text reads back
+        for (const input of ['P(A | B)', 'E[X | Y]', 'P(|X| > 2 | Y)', 'p_\\theta(x | y)', 'H(X | Y)', 'Cov(X, Y | Z)', 'P(f(x) | \\theta)']) eq(parse(toText(input)), parse(input), input);
     });
     test('\\max and \\arg\\max with what they range over are names; with brackets max is the function', () => {
         eq(parse('\\max_{a \\in A} Q(s, a)'), ['\\max', 'a', 'A', '∈', '_', 'Q', '*', 's', 'a', '2', '()', '*']);
-        eq(toText('\\max_{a \\in A} Q(s, a)'), '\\max_{a ∈ A} * Q(s, a)');
+        // text has no backslash and no sign between the name and what it is taken of — and reads back
+        eq(toText('\\max_{a \\in A} Q(s, a)'), 'max_{a ∈ A} Q(s, a)');
+        eq(toText('\\min_x f(x)'), 'min_x f(x)');
+        eq(toText('\\arg\\max_\\theta L(\\theta)'), 'argmax_θ L(θ)');
+        eq(toText('2 \\max_x f(x)'), '2 * max_x f(x)');
+        eq(parse('max_{a ∈ A} Q(s, a)'), parse('\\max_{a \\in A} Q(s, a)'));
+        eq(parse('min_x f(x)'), ['\\min', 'x', '_', 'x', '1', '\\:f', '*']);
+        eq(parse('max(a_1, b)'), ['a', '1', '_', 'b', '2', 'max']);                    // with brackets, the function
+        eq(parse('max_speed + 1', { names: ['max_speed'] }), ['max_speed', '1', '+']);   // a name of the caller's comes first
         eq(parse('\\max(a, b)'), ['a', 'b', '2', 'max']);
         eq(toLaTeX('\\arg\\max_\\theta L'), '\\mathrm{argmax}_{\\theta}L');
         eq(toSpeech('\\min_x f(x)'), 'min sub x f of x');
