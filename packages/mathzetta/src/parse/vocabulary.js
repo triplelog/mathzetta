@@ -9,6 +9,8 @@
  * builds argument lists.
  */
 
+import { NOTATION } from '../operators.js';
+
 const FUNCTION = 100;
 
 /**
@@ -19,7 +21,27 @@ const FUNCTION = 100;
  */
 export const DOT_TIMES = '\uE0B7';
 export const CROSS_TIMES = '\uE0D7';
-export const WRITTEN_TIMES = { [DOT_TIMES]: 'dot', [CROSS_TIMES]: 'cross' };
+/**
+ * A name written against a bracket, P(c_i), E[X], w_i(g): a product like any other (the parser can't know P is a
+ * function), but the brackets are part of how it was written. The parser marks the product when its right side is
+ * exactly a bracket; buildTree() keeps the mark (`written: '()'` or `'[]'`) only where the left side is a name.
+ */
+export const PAREN_TIMES = '\uE028';
+export const SQUARE_TIMES = '\uE05B';
+export const WRITTEN_TIMES = { [DOT_TIMES]: 'dot', [CROSS_TIMES]: 'cross', [PAREN_TIMES]: '()', [SQUARE_TIMES]: '[]' };
+/** …and a power on such a bracket, E[X]^2, P(A)^2: the power (of what the bracket holds) remembers the bracket too. */
+export const PAREN_POWER = '\uE029';
+export const SQUARE_POWER = '\uE05D';
+export const WRITTEN_POWERS = { [PAREN_POWER]: '()', [SQUARE_POWER]: '[]' };
+
+/** \{ in LaTeX where the braces hold one thing: a set all the same, \{c_i\} (the cleaner writes it before the {). */
+export const SET_OPEN = '\uE07B';
+
+/** ‖, a norm's bar (\|, \lVert, \Vert): opens and closes like the | of an absolute value. */
+export const NORM_BAR = '‖';
+
+/** Nothing, where a relation has no left or right side: ≤ 4, ≈ 3.14, x = . (common.js exports it to the renderers.) */
+export const BLANK = '\\blank';
 
 /** \left. in the cleaned text: where an evaluation bar \left. … \right|_{x = a} opens (clean/index.js reads it). */
 export const BAR_OPEN = '\uE0A6';
@@ -36,7 +58,7 @@ export const PARSE_PRECEDENCE = {
     'pmatrix': FUNCTION, 'bmatrix': FUNCTION, 'vmatrix': FUNCTION, 'det': FUNCTION,
     'sin': FUNCTION, 'cos': FUNCTION, 'tan': FUNCTION, 'csc': FUNCTION, 'sec': FUNCTION, 'cot': FUNCTION,
     'sinh': FUNCTION, 'cosh': FUNCTION, 'tanh': FUNCTION,
-    'evaluated': FUNCTION, 'setbuilder': FUNCTION,
+    'evaluated': FUNCTION, 'setbuilder': FUNCTION, 'norm': FUNCTION,
     'arcsin': FUNCTION, 'arccos': FUNCTION, 'arctan': FUNCTION, 'arcsec': FUNCTION, 'arccsc': FUNCTION, 'arccot': FUNCTION,
     'arcsinh': FUNCTION, 'arccosh': FUNCTION, 'arctanh': FUNCTION, 'atan2': FUNCTION,
     '_': FUNCTION,
@@ -47,6 +69,8 @@ export const PARSE_PRECEDENCE = {
     '^': 80,
     '*': 70, '/': 70, 'frac': 70,
     [DOT_TIMES]: 70, [CROSS_TIMES]: 70,   // · and ×, read as * but remembered (WRITTEN_TIMES)
+    ...Object.fromEntries(Object.entries(NOTATION).map(([symbol, [prec]]) => [symbol, prec])),   // ⊆ ∖ ∼ ↦ ‥ …
+    [NORM_BAR]: 30,   // as an operator (one bar between two operands, D(P ‖ Q)) it is ∥; see parser.js
     'mod': 45,      // see parser.js: takes all of its left side, one factor on the right
     '+': 50, '-': 50, '±': 50,
     '→': 38,
@@ -86,4 +110,4 @@ const SIGNED_NUMBER = /^-?(?:\d+\.?\d*|\.\d+|\d*\.\d+\.\.)$/;
 
 // Lookup tables are keyed by what people type: with no prototype, `constructor` or `toString`
 // finds nothing rather than Object's own (tested in test/unit/security.test.js).
-for (const table of [PARSE_PRECEDENCE]) Object.setPrototypeOf(table, null);
+for (const table of [PARSE_PRECEDENCE, WRITTEN_TIMES, WRITTEN_POWERS]) Object.setPrototypeOf(table, null);

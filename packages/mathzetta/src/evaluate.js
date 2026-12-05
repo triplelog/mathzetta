@@ -9,7 +9,7 @@
 
 import { treeOf } from './input.js';
 import { firstVariable } from './tree.js';
-import { expandChain, percentDecimal, repeatingDecimal, setCondition, substringTest, isStartsWith, startsWithArgs, foldText } from './common.js';
+import { expandChain, percentDecimal, repeatingDecimal, setCondition, substringTest, isStartsWith, startsWithArgs, foldText, notationOnly } from './common.js';
 import { matrixArithmetic, isMatrixValue, isVectorValue } from './matrix.js';
 
 // ---- matrices (lists of equally long lists): the matrix product, powers, determinants -----------
@@ -114,7 +114,9 @@ const same = (a, b) => (Array.isArray(a) && Array.isArray(b)
 
 const ONE = {
     neg: (a) => -a, pm: (a) => [a, -a], '!': factorial, '\\not': (a) => !a,
-    sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, det: (A) => MATRIX_FUNCTIONS.det([A]),
+    sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor,
+    norm: (x) => (Array.isArray(x) ? Math.hypot(...x.flat(Infinity)) : Math.abs(x)),   // ‖x‖: a vector's length (a matrix's, entry by entry)
+    ceil: Math.ceil, det: (A) => MATRIX_FUNCTIONS.det([A]),
     ln: Math.log, loglog: (a) => Math.log(Math.log(a)), logloglog: (a) => Math.log(Math.log(Math.log(a))),   // ln ln, as every renderer and calculate()
     expm1: Math.expm1,
     sin: Math.sin, cos: Math.cos, tan: Math.tan,
@@ -147,6 +149,7 @@ const TWO = {
     '≡': (a, b) => a === b,
     '∪': (a, b) => [...new Set([...[].concat(a), ...[].concat(b)])],
     '∩': (a, b) => [].concat(a).filter((x) => [].concat(b).includes(x)),
+    '∖': (a, b) => [].concat(a).filter((x) => ![].concat(b).includes(x)),
     '<': (a, b) => a < b, '>': (a, b) => a > b, '≤': (a, b) => a <= b, '≥': (a, b) => a >= b,
     '&': (a, b) => a && b, '|': (a, b) => a || b,
     '\\xor': (a, b) => Boolean(a) !== Boolean(b), '\\nor': (a, b) => !(a || b), '\\nand': (a, b) => !(a && b),
@@ -257,6 +260,8 @@ function value(node, scope) {
     if (ONE[op] && vals.length === 1) return ONE[op](vals[0]);
     if (TWO[op] && vals.length === 2) return TWO[op](vals[0], vals[1]);
     if (MANY[op]) return MANY[op](vals);
+    // notation only (⊆, ∼, ↦, a range …): it says how things are written, and has no value
+    if (notationOnly(node)) throw new Error(`Can't evaluate ${notationOnly(node)}`);
     throw new Error(`Can't evaluate '${op}'`);
 }
 

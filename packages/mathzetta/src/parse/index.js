@@ -11,7 +11,7 @@
 
 import { clean as cleanText } from './clean/index.js';
 import { casesToTernary, evaluationBarsLatex, setBuilder } from './clean/latex.js';
-import { isOperatorWord, WRITTEN_TIMES } from './vocabulary.js';
+import { isOperatorWord, WRITTEN_TIMES, WRITTEN_POWERS, SET_OPEN } from './vocabulary.js';
 import { restoreStrings, swapInStrings } from './clean/strings.js';
 import { tokenize, PROTECTED } from './tokenize.js';
 import { toRawPostfix } from './parser.js';
@@ -23,7 +23,8 @@ const IN_STRING = '\uE000';
 
 /** The cleaner's · and × (WRITTEN_TIMES) shown as the * they stand for, in the stages a caller sees. */
 const TIMES_MARKS = new RegExp(`[${Object.keys(WRITTEN_TIMES).join('')}]`, 'g');
-const plainTimes = (text) => text.replace(TIMES_MARKS, '*');
+const POWER_MARKS = new RegExp(`[${Object.keys(WRITTEN_POWERS).join('')}]`, 'g');
+const plainTimes = (text) => text.replace(TIMES_MARKS, '*').replace(POWER_MARKS, '^').replaceAll(SET_OPEN, '');
 
 /**
  * Names that must stay whole: the ones the caller lists, and the ones the
@@ -45,6 +46,9 @@ function protectNames(text, names = [], values = []) {
         }
         return id;
     };
+    // \max_{a ∈ A} Q, \arg\max_θ L, \sup_x f: an operator with what it ranges over written under it is a name with a
+    // subscript, drawn and read as written (max(a, b) with brackets is still the function)
+    text = text.replace(/\\arg\s*\\?(max|min)(?![A-Za-z])|\\(max|min|sup|inf)\s*(?=_)/g, (whole, arg, plain) => placeholder(arg ? 'arg' + arg : /^m/.test(plain) ? '\\' + plain : plain));
     // \text{round}(x, 2), \operatorname{sin} x: a function MathZetta knows stays that function
     text = text.replace(MARKED, (whole, name) => (isFunctionWord(name.trim()) ? ` ${name.trim()}` : placeholder(name.trim())));
     for (const name of [...names].sort((a, b) => b.length - a.length)) {
@@ -92,8 +96,45 @@ function latexNotation(text) {
     text = text.replace(/\\(?:cdots|ldots|dotsb|dotsc|dots)(?![A-Za-z])/g, '⋯');
     text = text.replace(/(\d*)\.(\d*)\\overline\s*\{\s*(\d+)\s*\}/g, (_, whole, prefix, block) => `${whole || '0'}.${prefix}${block}${block}..`);
     text = text.replace(/\\(?:emptyset|varnothing)(?![A-Za-z])/g, '\\{\\}');
+    // 0.67\text{–}0.71, 3\text{ to }5, 2\textendash 4: a range (a bare dash between numbers is a minus)
+    text = text.replace(/(?<=[\d)}%])\s*(?:\\text\s*\{\s*(?:–|—|--?|to)\s*\}|\\text(?:en|em)dash(?![A-Za-z]))\s*(?=[\d.(\\+-])/g, '‥');
+    text = setsOfOne(text);
+    // P(A | B), E[X | Y], \Pr(X | Y): a bar in the brackets of a probability or an expectation is "given"
+    text = text.replace(/(?<![A-Za-z\\])(?:[PpE]|\\Pr|\\mathbb\s*\{\s*[PE]\s*\})\s*(?:\\left\s*)?[([]([^()[\]|]*)\|(?!\|)([^()[\]|]*)(?=(?:\\right\s*)?[)\]])/g,
+        (whole, before, after) => whole.replace(`${before}|${after}`, `${before}\\mid ${after}`));
     // (f \circ g)(x): f of g of x, as far as the brackets go
     text = text.replace(/\(\s*([A-Za-z])\s*\\circ\s*([A-Za-z])\s*\)\s*\(([^()]*)\)/g, '$1($2($3))');
+    return text;
+}
+
+/**
+ * \{c_i\}: escaped braces are a set whatever they hold. With a comma inside they already read as one; around one
+ * thing the opening brace is marked (SET_OPEN), or the tokenizer would see a plain group.
+ */
+function setsOfOne(text) {
+    let from = 0;
+    for (let guard = 0; guard < 200; guard++) {
+        const start = text.indexOf('\\{', from);
+        if (start < 0) break;
+        from = start + 2;
+        if (text[start - 1] === '\\' || text[start - 1] === SET_OPEN) continue;
+        let depth = 0;
+        let end = -1;
+        let plain = true;   // no comma, bar or colon at the top level: one element, not a list or a condition
+        for (let i = start + 2; i < text.length; i++) {
+            const c = text[i];
+            if (c === '\\' && text[i + 1] === '}' && depth === 0) { end = i; break; }
+            if (c === '\\') { if (text[i + 1] === '{') depth++; else if (text[i + 1] === '}') depth--; i++; continue; }
+            if ('([{'.includes(c)) depth++;
+            else if (')]}'.includes(c)) depth--;
+            else if (depth === 0 && (c === ',' || c === '|' || c === ':')) plain = false;
+        }
+        if (end < 0) break;
+        if (plain && text.slice(start + 2, end).trim()) {
+            text = text.slice(0, start) + SET_OPEN + text.slice(start);
+            from = start + 3;
+        }
+    }
     return text;
 }
 

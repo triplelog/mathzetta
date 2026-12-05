@@ -132,6 +132,11 @@ export function defineDefaultOperators() {
     '&', '|', '\\xor', '\\nand', '\\nor', '\\implies', '\\iff']) {
     defineOperator({ symbol: name, arity: 2, label: name });
   }
+  // Notation with no value (MathZetta's NOTATION: set difference and subsets, ∼ ∝ ≪ ≫, ↦ ←, a range, "given"): carried too.
+  for (const name of ['‥', '∖', '⊆', '⊂', '⊇', '⊃', '⊊', '⊈', '⊄', '∋', '∼', '∝', '≅', '⊥', '∥', '≪', '≫', '↦', '←', '∣', '⊗', '⊙', '∘']) {
+    defineOperator({ symbol: name, arity: 2, label: name });
+  }
+  defineOperator({ symbol: 'norm', arity: 1, label: 'norm' });   // ‖x‖
   defineOperator({ symbol: '\\not', arity: 1, label: 'not' });
   defineOperator({ symbol: '?:', arity: 3, label: 'if then else' });
 }

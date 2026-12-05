@@ -8,9 +8,9 @@
  * around a node are not tagged.
  */
 
-import { GREEK, needsBrackets, unaryNeedsBrackets, startsWithSign, isMinusOneTimes, isImplicitProduct, isVariable, firstLeaf, customName, derivativeOrder, bracketedSides, piecewise, bracketOp, MATRICES, matrixRows } from '../common.js';
+import { writtenBrackets, BLANK, OPERATOR_NAMES, GREEK, needsBrackets, unaryNeedsBrackets, startsWithSign, isMinusOneTimes, isImplicitProduct, isVariable, firstLeaf, customName, derivativeOrder, bracketedSides, piecewise, bracketOp, MATRICES, matrixRows } from '../common.js';
 import { firstVariable } from '../tree.js';
-import { isCustomFunction, precedenceOf } from '../operators.js';
+import { isCustomFunction, precedenceOf, NOTATION } from '../operators.js';
 
 /** @returns {string} `<math>…</math>` */
 export function toMathml(node) {
@@ -36,7 +36,11 @@ const DECORATIONS = {
     cancel: (c) => `<menclose notation="updiagonalstrike">${c}</menclose>`,
     overline: over('¯'), bar: over('¯'),
     underline: (c) => `<munder accentunder="true">${c}<mo>_</mo></munder>`,
-    vec: over('→'), hat: over('^'), widehat: over('^'), tilde: over('~'), dot: over('˙'), ddot: over('¨'),
+    vec: over('→'), hat: over('^'), widehat: over('^'), tilde: over('~'), widetilde: over('~'), dot: over('˙'), ddot: over('¨'),
+    // letters in another alphabet: \mathcal{L}, \mathbb{E}, \mathbf{x}
+    ...Object.fromEntries(Object.entries({ mathcal: 'script', mathscr: 'script', mathfrak: 'fraktur', mathbb: 'double-struck', mathbf: 'bold',
+        boldsymbol: 'bold-italic', bm: 'bold-italic', mathsf: 'sans-serif', mathtt: 'monospace' })
+        .map(([name, variant]) => [name, (c) => `<mstyle mathvariant="${variant}">${c}</mstyle>`])),
 };
 Object.setPrototypeOf(DECORATIONS, null);
 const MINUS = '−';   // U+2212, the minus sign MathML expects rather than a hyphen
@@ -48,6 +52,8 @@ export function render(node) {
     if (node.type === 'symbol') {
         const v = node.value;
         if (v === '-∞') return el('mrow', node, mo(MINUS) + mi('∞'));   // a minus and ∞, as -x is written
+        if (v === BLANK) return el('mrow', node, '');                    // the missing side of ≤ 4
+        if (OPERATOR_NAMES[v]) return el('mi', node, OPERATOR_NAMES[v]);
         return el('mi', node, escape(GREEK[v] ?? (v === '\\+' || v === '\\-' ? v[1] : v)));
     }
     return operation(node);
@@ -57,6 +63,7 @@ const SYMBOLS = {
     '=': '=', '===': '=', '≠': '≠', '≠=': '≠', '<': '&lt;', '>': '&gt;', '≤': '≤', '≥': '≥',   // strict equality is a code distinction: math writes =
     '∈': '∈', '∉': '∉', '→': '→', '±': '±', 'mod': 'mod', '≈': '≈', '∪': '∪', '∩': '∩', '≡': '≡',
     '&': '∧', '|': '∨', '\\xor': '⊕', '\\nand': '↑', '\\nor': '↓', '\\implies': '⇒', '\\iff': '⇔',
+    ...Object.fromEntries(Object.keys(NOTATION).map((symbol) => [symbol, symbol === '‥' ? '–' : symbol === '∣' ? '|' : symbol])),   // ⊆ ∖ ∼ ↦ …
 };
 
 const NAMED = {
@@ -98,18 +105,23 @@ function operation(node) {
         case '-':
             if (isMinusOneTimes(b)) return operation({ ...node, op: '+', args: [a, b.args[1]] });
             return el('mrow', node, side(a, 'left') + mo(MINUS) + side(b, 'right'));
-        case '*':
+        case '*': {
             if (isMinusOneTimes(node)) return operation({ ...node, op: 'neg', args: [b] });
+            // a name written against a bracket, P(c_i), E[X]: the bracket as written (function application, U+2061)
+            const brackets = writtenBrackets(node);
+            if (brackets) return el('mrow', node, side(a, 'left') + mo('\u2061') + (bracketOp(b) === null && b.type === 'op' ? render(b) : fenced(render(b), ...brackets)));
             // as typed, · or ×; otherwise invisible times where the product reads without a sign
             return el('mrow', node, side(a, 'left') + mo(node.written === 'cross' ? '×' : node.written || !isImplicitProduct(a, b, bracketedSides(node)) ? '⋅' : '\u2062') + side(b, 'right'));
+        }
         case '/':
             return el('mfrac', node, render(a) + render(b));
         case '^': {
             const bracketBase = needsBrackets(node, a, 'left') || startsWithSign(a);
-            return el('msup', node, (bracketBase ? fenced(render(a)) : render(a)) + render(b));
+            if (node.written === '[]') return el('msup', node, fenced(render(a), '[', ']') + render(b));   // E[X]^2, as written
+            return el('msup', node, (bracketBase || node.written === '()' ? fenced(render(a)) : render(a)) + render(b));
         }
-        case '_':
-            return el('msub', node, render(a) + render(b));
+        case '_':   // x_{i, j}: several subscripts are a list with no brackets
+            return el('msub', node, render(a) + (b.type === 'op' && b.op === '{}' ? row(commas(b.args.map(render))) : render(b)));
         case 'neg':
             return el('mrow', node, mo(MINUS) + unary(a));
         case 'pmod':
@@ -126,6 +138,8 @@ function operation(node) {
             return el('mroot', node, render(b) + render(a));
         case 'abs':
             return el('mrow', node, mo('|') + render(a) + mo('|'));
+        case 'norm':
+            return el('mrow', node, mo('‖') + render(a) + mo('‖'));
         case 'floor':
             return el('mrow', node, mo('⌊') + render(a) + mo('⌋'));
         case 'ceil':

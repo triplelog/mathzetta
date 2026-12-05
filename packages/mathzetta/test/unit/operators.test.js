@@ -5,7 +5,7 @@
  */
 import { suite, test, skip, eq, throws } from '../harness.js';
 import {
-    GLSL_HELPERS, VARIADIC, calculate, checkGeneratedJs, evaluate, num, op, operator, operatorNames, parse, sym,
+    GLSL_HELPERS, NOTATION, VARIADIC, calculate, checkGeneratedJs, evaluate, num, op, operator, operatorNames, parse, sym,
     toAudioSpeech, toExcel, toGLSL, toJavaScript, toLaTeX, toMathML, toPython, toPythonFunction, toSQL, toSpeech,
     toText, toUnified,
 } from '../../src/all.js';
@@ -46,6 +46,12 @@ suite('operator table', () => {
         toGLSL: { der: 'a derivative', int: 'an integral', lim: 'a limit', '\\sumidx': 'a sum to n', '\\prodidx': 'a product to n',
             '∪': 'a union of sets', '∩': 'an intersection of sets', '∈': '∈ b', '∉': '∈ b', setbuilder: 'a set described by a condition' },
     };
+
+    // notation with no value (⊆, ∼, ↦, a range …) and a norm: every code output refuses them, each by what it is
+    for (const format of ['toJavaScript', 'toPython', 'toSQL', 'toGLSL']) {
+        REFUSED[format].norm = 'a norm';
+        for (const symbol of Object.keys(NOTATION)) REFUSED[format][symbol] = `${symbol} (it is notation`;
+    }
 
     // ---- the names the code calls: no output calls a function its language doesn't have
     const db = DatabaseSync ? new DatabaseSync(':memory:') : null;
@@ -135,7 +141,8 @@ suite('operator table', () => {
     // SQLite has no function for these; the sqlite dialect throws rather than
     // writing SQL that fails later. Everything else must render.
     const SQLITE_UNSUPPORTED = new Set(['!', 'gcd', 'perm', 'comb', 'der', 'int', 'lim',
-        '\\sumidx', '\\prodidx', '±', 'pm', '∪', '∩', '_', '→', 'pmatrix', 'bmatrix', 'vmatrix', 'det', 'setbuilder']);
+        '\\sumidx', '\\prodidx', '±', 'pm', '∪', '∩', '_', '→', 'pmatrix', 'bmatrix', 'vmatrix', 'det', 'setbuilder',
+        'norm', ...Object.keys(NOTATION)]);
     const sqliteWrites = (name) => {
         const node = sample(name);
         const sqlite = () => toSQL(node, { dialect: 'sqlite' });
@@ -158,7 +165,8 @@ suite('operator table', () => {
 
     // Spreadsheets have no symbolic math, ±, sets to combine, or an index into a list: toExcel says so.
     const EXCEL_UNSUPPORTED = new Set(['der', 'int', 'lim', '\\sumidx', '\\prodidx', '±', 'pm', '∪', '∩', '→', 'setbuilder',
-        'pmatrix', 'bmatrix', 'vmatrix']);   // matrices: of numbers only (the sample's entries are letters)
+        'pmatrix', 'bmatrix', 'vmatrix',     // matrices: of numbers only (the sample's entries are letters)
+        'norm', ...Object.keys(NOTATION)]);
     const excelWrites = (name) => {
         const node = sample(name);
         if (EXCEL_UNSUPPORTED.has(name)) return throws(() => toExcel(node), /^No spreadsheet formula for /);

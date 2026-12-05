@@ -4,7 +4,7 @@
  */
 import { suite, test, eq, throws } from '../harness.js';
 import mathZetta, {
-    MathZetta, convert, evaluate, fromPostfix, getMathMLIdMap, parse, parseSteps, resetIdTracking, toAudioSpeech,
+    MathZetta, calculate, convert, evaluate, fromPostfix, getMathMLIdMap, parse, parseSteps, resetIdTracking, toAudioSpeech,
     toExcel, toGLSL, toJavaScript, toLaTeX, toMathML, toPython, toSQL, toSpeech, toText, toUnified,
 } from '../../src/all.js';
 
@@ -414,5 +414,121 @@ suite('display: LaTeX letters that would run into a word', () => {
     test('with a command, letters multiply anyway: no spaces', () => {
         eq(toLaTeX('\\frac{rate}{time}'), '\\frac{rate}{time}');
         eq(parse(toLaTeX('\\frac{rate}{time}')), parse('\\frac{rate}{time}'));
+    });
+});
+
+suite('as written: a name against a bracket keeps the bracket (beside the postfix, like · and ×)', () => {
+    const shown = (input) => [toLaTeX(input), toText(input), toSpeech(input)];
+    test('P(c_i), L(γ), w_i(g), E[X]: a product in the postfix, the bracket in every display', () => {
+        eq(parse('P(c_i)'), ['P', 'c', 'i', '_', '*']);
+        eq(parseSteps('P(c_i)').written, { 4: '()' });
+        eq(shown('P(c_i)'), ['P\\left(c_{i}\\right)', 'P(c_i)', 'P of c sub i']);
+        eq(shown('L(\\gamma)'), ['L\\left(\\gamma\\right)', 'L(γ)', 'L of gamma']);
+        eq(shown('w_i(g)'), ['w_{i}\\left(g\\right)', 'w_i(g)', 'w sub i of g']);   // the bracket follows w_i, not i
+        eq(shown('\\hat{p}_s(g)'), ['\\hat{p}_{s}\\left(g\\right)', 'hat(p)_s(g)', 'p hat sub s of g']);
+        eq(shown('E[X]'), ['E\\left[X\\right]', 'E[X]', 'E of X']);
+        eq(parseSteps('E[X]').written, { 2: '[]' });
+        eq(shown('d(g, x_i)'), ['d(g, x_{i})', 'd(g, x_i)', 'd of g, x sub i']);
+        eq(shown('\\mathcal{L}(\\gamma)')[0], '\\mathcal{L}\\left(\\gamma\\right)');
+        eq(toMathML('P(c_i)').includes('<mo>⁡</mo><mrow><mo>(</mo>'), true);
+    });
+    test('what is in the bracket: a relation, a condition, a fraction, a product — not a sum', () => {
+        eq(toText('P(X \\ge t)'), 'P(X ≥ t)');
+        eq(toText('P(A \\mid B)'), 'P(A ∣ B)');
+        eq(toSpeech('P(A \\mid B)'), 'P of the quantity A given B');
+        eq(toText('T(n/2)'), 'T(n / 2)');
+        eq(parseSteps('x(x+1)').written, {});      // a product, bracketed anyway: x * (x + 1)
+        eq(toText('x(x+1)'), 'x * (x + 1)');
+        eq(parseSteps('a[b-c]').written, {});
+    });
+    test('not after a number or a bracket, and x(x), e(x) stay the products they were', () => {
+        for (const input of ['2(x)', '(a+b)(c)', 'x(x)', 'e(x)']) eq(parseSteps(input).written, {}, input);
+        eq(toText('2P(c_i)'), '2 * P(c_i)');   // the name is the last factor
+    });
+    test('a power on the bracket: E[X]^2 is E · X², written E[X]^2', () => {
+        eq(parse('E[X]^2'), ['E', 'X', '2', '^', '*']);
+        eq(shown('E[X]^2').slice(0, 2), ['E\\left[X\\right]^2', 'E[X]^2']);
+        eq(toText('P(A)^2'), 'P(A)^2');
+        eq(parseSteps('x(a+b)^2').written, {});   // a sum keeps its own brackets
+    });
+    test('the text reads back the same, marks and all', () => {
+        for (const input of ['P(c_i)', 'w_i(g)', 'E[X]', 'E[X]^2', 'd(g, x_i)', '2P(c_i)', 'P(A \\mid B)', '\\max_{a \\in A} Q(s, a)']) {
+            const first = parseSteps(input);
+            const again = parseSteps(toText(input));
+            eq([again.postfix, again.written], [first.postfix, first.written], input);
+        }
+    });
+    test('postfix alone carries no mark: the product is drawn as a product', () => {
+        eq(toText(['P', 'c', 'i', '_', '*']), 'P * c_i');
+        eq(toLaTeX(['E', 'X', '*']), 'EX');
+    });
+});
+
+suite('notation: sets of one, norms, ranges, one-sided relations', () => {
+    test('escaped braces are a set whatever they hold; plain braces around one thing are a group', () => {
+        eq(parse('\\{c_i\\}'), ['c', 'i', '_', '1', '{}']);
+        eq(parse('A \\cup \\{x\\}'), ['A', 'x', '1', '{}', '∪']);
+        eq(parse('{x}'), ['x']);
+        eq(parse('\\{\\}'), ['0', '{}']);
+        eq(parse('\\{x \\mid x > 0\\}'), ['x', 'x', '0', '>', 'setbuilder']);
+    });
+    test('a norm opens and closes like |x|; one bar between operands is ∥', () => {
+        eq(parse('\\|x\\|'), ['x', 'norm']);
+        eq(parse('\\|a\\|\\|b\\|'), ['a', 'norm', 'b', 'norm', '*']);
+        eq(parse('\\left\\| x - y \\right\\|^2'), ['x', 'y', '-', 'norm', '2', '^']);
+        eq(parse('D(P \\| Q)'), ['D', 'P', 'Q', '∥', '*']);
+        eq(evaluate('\\|[3, 4]\\|'), 5);
+        eq(evaluate('\\|-3\\|'), 3);
+        eq(calculate('\\|[3, 4]\\|').text, '5');
+    });
+    test('set difference has a value; relations between sets and other notation are refused by name', () => {
+        eq(evaluate('\\{1, 2, 3\\} \\setminus \\{2\\}'), [1, 3]);
+        throws(() => evaluate('A \\subseteq B', { A: [1], B: [1, 2] }), /Can't evaluate ⊆ \(it is notation/);
+        throws(() => evaluate('0.67\\text{–}0.71'), /Can't evaluate ‥ /);
+        throws(() => toJavaScript('X \\sim N'), /^No JavaScript for ∼ \(it is notation/);
+        throws(() => toSQL('A \\setminus B'), /^No SQL for ∖ /);
+        throws(() => toExcel('\\|x\\|'), /^No spreadsheet formula for a norm/);
+    });
+    test('a dash between operands is a minus; \\text{–} is a range', () => {
+        eq(parse('5 – 3'), ['5', '3', '-']);
+        eq(parse('x — 2'), ['x', '2', '-']);
+        eq(evaluate('5–3'), 2);
+        eq(parse('0.67\\text{–}0.71'), ['0.67', '0.71', '‥']);
+        eq(parse('3\\text{ to }5'), ['3', '5', '‥']);
+        eq(toLaTeX('0.67\\text{--}0.71'), '0.67\\text{–}0.71');
+        eq(parse(toLaTeX('\\rho = 0.67\\text{–}0.71')), parse('\\rho = 0.67\\text{–}0.71'));
+    });
+    test('a relation may open or close the input with a side missing; inside it is still refused', () => {
+        eq(parse('\\le 4'), ['\\blank', '4', '≤']);
+        eq(parse('x \\approx'), ['x', '\\blank', '≈']);
+        eq(parse('x ='), ['x', '\\blank', '=']);
+        eq([toLaTeX('\\le 4'), toText('\\le 4'), toSpeech('\\le 4')], ['{} \\leq 4', '≤ 4', 'is less than or equal to 4']);
+        throws(() => parse('(\\le 4)'), /missing an operand/);
+        throws(() => parse('x + \\le 4'), /missing an operand/);
+        throws(() => parse('\\le'), /missing an operand/);
+        throws(() => evaluate('\\le 4'), /No value for/);
+    });
+    test('several subscripts are a list; brackets written inside the braces stay', () => {
+        eq(parse('x_{i,j}'), ['x', 'i', 'j', '2', '{}', '_']);
+        eq([toLaTeX('x_{i,j}'), toText('x_{i,j}'), toSpeech('x_{i,j}')], ['x_{i, j}', 'x_{i, j}', 'x sub i, j']);
+        eq(parse(toText('x_{i,j}')), parse('x_{i,j}'));
+        eq(parse('q_{(1)}'), ['q', '1', '1', '()', '_']);
+        eq(parse('q_(1)'), ['q', '1', '_']);
+        eq(toText('w_{t+1}'), 'w_{t + 1}');
+        eq(parse(toText('w_{t+1}')), parse('w_{t+1}'));
+    });
+    test('a bar in the brackets of P, p, E or \\Pr is "given" in LaTeX; in plain text | is still "or"', () => {
+        eq(parse('P(A | B) = \\frac{1}{2}'), ['P', 'A', 'B', '∣', '*', '1', '2', '/', '=']);
+        eq(parse('\\Pr(X | Y)').includes('∣'), true);
+        eq(parse('P(A | B)'), ['P', 'A', 'B', '|', '*']);
+        eq(parse('\\frac{1}{2} f(a | b)').includes('|'), true);   // not after f
+        eq(toSpeech('a \\mid b'), 'a divides b');
+    });
+    test('\\max and \\arg\\max with what they range over are names; with brackets max is the function', () => {
+        eq(parse('\\max_{a \\in A} Q(s, a)'), ['\\max', 'a', 'A', '∈', '_', 'Q', '*', 's', 'a', '2', '()', '*']);
+        eq(toText('\\max_{a \\in A} Q(s, a)'), '\\max_{a ∈ A} * Q(s, a)');
+        eq(parse('\\max(a, b)'), ['a', 'b', '2', 'max']);
+        eq(toLaTeX('\\arg\\max_\\theta L'), '\\mathrm{argmax}_{\\theta}L');
+        eq(toSpeech('\\min_x f(x)'), 'min sub x f of x');
     });
 });

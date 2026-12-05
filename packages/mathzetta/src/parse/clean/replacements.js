@@ -16,7 +16,8 @@
  *                        The trig spellings are generated in trigReplacements().
  */
 
-import { DOT_TIMES, CROSS_TIMES, BAR_OPEN } from '../vocabulary.js';
+import { DOT_TIMES, CROSS_TIMES, BAR_OPEN, NORM_BAR } from '../vocabulary.js';
+import { NOTATION } from '../../operators.js';
 
 export const WORD_REPLACEMENTS = [
     [" And ", " &  "],
@@ -102,6 +103,19 @@ export const SYMBOL_REPLACEMENTS = [
     ["\\!", ""],
     ["\\quad", ""],
     ["\\qquad", ""],
+    // notation with no value of its own (operators.js NOTATION): \\subseteq → ⊆, \\setminus → ∖, \\sim → ∼ …
+    ...Object.entries(NOTATION).filter(([, [, command]]) => command).map(([symbol, [, command]]) => ['\\' + command, symbol, true]),
+    ["\\not\\subseteq", "⊈", true], ["\\subsetneqq", "⊊", true], ["\\varsubsetneq", "⊊", true],
+    ["\\smallsetminus", "∖", true], ["\\backslash", "∖", true], ["\\gets", "←", true], ["\\simeq", "≅", true],
+    ["\\leqslant", "≤", true], ["\\geqslant", "≥", true], ["\\middle", "", true],
+    // a norm's bars
+    ["\\|", NORM_BAR], ["\\Vert", NORM_BAR, true], ["\\lVert", NORM_BAR, true], ["\\rVert", NORM_BAR, true],
+    ["\\left\\|", NORM_BAR], ["\\right\\|", NORM_BAR], ["\\left\\lVert", NORM_BAR, true], ["\\right\\rVert", NORM_BAR, true],
+    // letters that aren't in an alphabet: ∂f/∂x, ∇f, ∀x, ∃x, ℓ, and the ⊤ of a transpose
+    ["\\partial", "∂", true], ["\\nabla", "∇", true], ["\\forall", "∀", true], ["\\exists", "∃", true],
+    ["\\ell", "ℓ", true], ["\\top", "⊤", true], ["\\intercal", "⊤", true],
+    ["\\bigcup", "⋃", true], ["\\bigcap", "⋂", true], ["\\triangle", "△", true], ["\\bigtriangleup", "△", true],
+    ["\\triangleq", "≡", true],   // "is defined as": the nearest sign MathZetta has (and \\triangle must not be read out of it)
     ["\\lvert", "|"],
     ["\\rvert", "|"],
     ["\\vert", "|"],
@@ -294,6 +308,8 @@ export const SYMBOL_REPLACEMENTS = [
     ["∞", "∞"],
     ["⋅", DOT_TIMES],
     ["−", "-"],
+    ["–", "-"],   // an en or em dash between operands is a minus (a range is written 2\\text{–}3: latexNotation)
+    ["—", "-"],
     ["\\wedge", "&"],
     ["∨", "∨"],
     ["\\vee", "∨"],

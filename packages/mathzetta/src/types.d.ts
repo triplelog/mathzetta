@@ -11,7 +11,7 @@ export type Node =
     | { type: 'symbol'; value: string; id?: number }
     | { type: 'string'; value: string; id?: number }
     /** written: how a `*` was typed, · (\\cdot) or × (\\times); absent for other products. The postfix has only `*`. */
-    | { type: 'op'; op: string; args: Node[]; id?: number; written?: 'dot' | 'cross' };
+    | { type: 'op'; op: string; args: Node[]; id?: number; written?: 'dot' | 'cross' | '()' | '[]' };
 
 /** Anything the outputters accept. */
 export type Input = string | Postfix | Node;
@@ -49,7 +49,7 @@ export interface ParseSteps {
     rawPostfix?: string[];
     postfix?: Postfix;
     /** How each product was typed, by postfix index: { 4: 'cross' } for a × b at index 4. Also on the tree's nodes. */
-    written?: Record<number, 'dot' | 'cross'>;
+    written?: Record<number, 'dot' | 'cross' | '()' | '[]'>;
     tree?: Node;
     error?: string;
 }
@@ -60,6 +60,8 @@ export interface OperatorDefinition {
     arity: number;
     fixity: 'infix' | 'prefix' | 'postfix' | 'none';
     group?: boolean;
+    /** Notation only (⊆, ∼, ↦, a range …): drawn and spoken, refused by the code outputs. See NOTATION. */
+    notation?: boolean;
 }
 
 // ---- core: 'mathzetta' ------------------------------------------------------------
@@ -67,6 +69,17 @@ export interface OperatorDefinition {
 export const version: string;
 export const VARIADIC: -1;
 export const CUSTOM_PREFIX: string;
+/**
+ * The infix operators that are only notation, by symbol: [precedence, LaTeX command ('' for a range)].
+ * '⊆': [32, 'subseteq'], '∖': [33, 'setminus'], '∼': [30, 'sim'] …
+ */
+export const NOTATION: Record<string, [number, string]>;
+/** The brackets a product was written with, P(c_i) or E[X] (node.written '()' or '[]'): ['(', ')'], or null. */
+export function writtenBrackets(node: Node): [string, string] | null;
+/** \\max and \\min as names (the max of \\max_{a ∈ A} Q): { '\\max': 'max', '\\min': 'min' }. */
+export const OPERATOR_NAMES: Record<string, string>;
+/** The symbol standing for the missing side of a relation (≤ 4 is `\\blank 4 ≤`); drawn as nothing. */
+export const BLANK: string;
 
 export function parse(expression: string): Postfix;
 export function parse(expression: string, options: ParseOptions & { keepIntermediateSteps: true }): ParseSteps;

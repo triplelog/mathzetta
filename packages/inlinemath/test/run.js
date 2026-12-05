@@ -137,6 +137,49 @@ test('a product typed with · or × shows its sign; one typed without shows none
     assert.equal(text(toHTML(treeOf(toText(tree)))), 'u×v+w');
 });
 
+test('a name written against a bracket keeps the bracket: P(c_i), E[X], w_i(g), E[X]^2', () => {
+    assert.equal(text(toHTML('P(c_i)')), 'Pci');
+    assert.ok(has(toHTML('P(c_i)'), 'fence'), 'the bracket is drawn');
+    assert.ok(!has(toHTML(['P', 'c', 'i', '_', '*']), 'fence'), 'postfix alone carries no mark: a plain product');
+    assert.ok(has(toHTML('E[X]'), 'lbrack'), 'square brackets as written');
+    assert.ok(has(toHTML('E[X]^2'), 'lbrack') && has(toHTML('E[X]^2'), 'sup'));
+    const w = toHTML('w_i(g)');
+    assert.ok(w.indexOf('mv-sub') < w.indexOf('mv-fence'), 'the bracket follows w_i: it is not in the subscript');
+    assert.equal((toHTML('d(g, x_i)').match(/class="mv-fence/g) ?? []).length, 1, 'a tuple brings its own brackets');
+    assert.ok(!has(toHTML('2(x)'), 'fence') && !has(toHTML('x(x)'), 'fence'));
+});
+
+test('notation: sets, norms, ranges, relations with no value, given, one-sided relations', () => {
+    assert.equal(text(toHTML('S_i \\setminus \\{c_i\\}')), 'Si∖ci');
+    assert.ok(has(toHTML('\\{c_i\\}'), 'op-set'), 'a set of one keeps its braces');
+    for (const [input, sign] of [['A \\subseteq B', '⊆'], ['A \\not\\subset B', '⊄'], ['X \\sim N', '∼'], ['y \\propto x', '∝'], ['x \\mapsto y', '↦'], ['a \\ll b', '≪'], ['A \\otimes B', '⊗']]) {
+        assert.ok(text(toHTML(input)).includes(sign), input);
+    }
+    assert.equal(text(toHTML('0.67\\text{–}0.71')), '0.67–0.71');
+    assert.equal(text(toHTML('5 – 3')), '5−3', 'a dash between operands is a minus');
+    assert.ok(has(toHTML('\\|x\\|'), 'dvert'), 'a norm: double bars');
+    assert.equal(text(toHTML('P(A \\mid B)')), 'P(A|B)'.replace(/[()]/g, ''));
+    assert.equal(text(toHTML('\\le 4')), '≤4');
+    assert.match(toHTML('\\le 4'), /aria-label="is less than or equal to 4"/);
+    assert.equal(text(toHTML('x_{i,j}')), 'xi,j');
+    assert.ok(!has(toHTML('x_{i,j}'), 'fence'), 'several subscripts: no braces');
+    assert.ok(has(toHTML('q_{(1)}'), 'fence'), 'an order statistic keeps its brackets');
+});
+
+test('letters in another alphabet, signs that stand for letters, operators with a subscript, unknown commands', () => {
+    assert.equal(text(toHTML('\\mathcal{L}')), 'ℒ');
+    assert.equal(text(toHTML('\\mathcal{A}')), '𝒜');
+    assert.equal(text(toHTML('\\mathbb{E}[X]')), '𝔼X');
+    assert.equal(text(toHTML('\\mathbb{1}')), '𝟙');
+    assert.equal(text(toHTML('\\mathfrak{g}')), '𝔤');
+    assert.ok(has(toHTML('\\boldsymbol{\\beta}'), 'style-boldsymbol'));
+    assert.equal(text(toHTML('\\frac{\\partial f}{\\partial x}')), '∂f∂x');
+    assert.equal(text(toHTML('\\max_{a \\in A} Q(s, a)')), 'maxa∈AQs,a');
+    assert.ok(has(toHTML('\\foo x'), 'unknown'), 'an unknown command is shown as typed');
+    assert.ok(text(toHTML('\\foo x')).includes('\\foo'));
+    assert.ok(!text(toHTML('85\\text{ mi}')).includes('·'), 'a number before a word: a space, not a dot');
+});
+
 test('fractions in exponents use a slash', () => {
     assert.equal(text(toHTML('x^{3/2}')), 'x3/2');
     assert.ok(has(toHTML('x^{(n+1)/(n-1)}'), 'frac'), 'compound parts stack');

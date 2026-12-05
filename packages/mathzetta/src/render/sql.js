@@ -7,7 +7,7 @@
 
 import { firstVariable } from '../tree.js';
 import { needsParens, isCustomFunction, operator } from '../operators.js';
-import { bracketOp, unaryNeedsBrackets, isMinusOneTimes, customName, substringTest, isStartsWith, startsWithArgs, expandChain, isText, guardLength, MATRICES, matrixRows, percentDecimal, withIndex , repeatingDecimal, inverseReciprocal, evaluationDifference, setCondition, mixedEquality, isListValued } from '../common.js';
+import { notationOnly, bracketOp, unaryNeedsBrackets, isMinusOneTimes, customName, substringTest, isStartsWith, startsWithArgs, expandChain, isText, guardLength, MATRICES, matrixRows, percentDecimal, withIndex , repeatingDecimal, inverseReciprocal, evaluationDifference, setCondition, mixedEquality, isListValued } from '../common.js';
 
 /**
  * @param {object} node expression tree
@@ -35,6 +35,7 @@ export function toSqlCode(node, options = {}) {
     const written = new Map();
     const render = (n) => {
         let text = written.get(n);
+        if (text === undefined && notationOnly(n)) throw new Error(`No ${opts.sqlite ? 'SQLite SQL' : 'SQL'} for ${notationOnly(n)}`);
         if (text === undefined && n.type === 'op' && n.op === 'setbuilder') throw new Error(`No ${opts.sqlite ? 'SQLite SQL' : 'SQL'} for a set described by a condition (only a test of membership in one)`);
         const test = text === undefined ? setCondition(n) : null;   // y ∈ {x | P}: P with y for x
         if (test) written.set(n, text = `(${render(test)})`);

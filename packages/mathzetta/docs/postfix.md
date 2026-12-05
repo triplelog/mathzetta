@@ -81,6 +81,13 @@ Fixed arity — no count token:
 | `→` | 2 | "tends to", inside limits | `x 0 →` |
 | `≈` | 2 | approximately equal | `x 1.414 ≈` |
 | `∪` `∩` | 2 | union, intersection | `-∞ 0 2 () 0 ∞ 2 () ∪` |
+| `∖` | 2 | set difference, from `\setminus`, `\smallsetminus`, `\backslash` or `∖`. `evaluate` and `calculate` work it out for written-out sets; the code outputs refuse it | `A B ∖` |
+| `⊆` `⊂` `⊇` `⊃` `⊊` `⊈` `⊄` `∋` | 2 | relations between sets (`\subseteq`, `\subset`, `\supseteq`, `\supset`, `\subsetneq`, `\nsubseteq` or `\not\subseteq`, `\not\subset`, `\ni`). Notation only: drawn and spoken, never worked out | `A B ⊆` |
+| `∼` `∝` `≅` `⊥` `∥` `≪` `≫` `↦` `←` | 2 | relations with no value: `\sim`, `\propto`, `\cong` (and `\simeq`), `\perp`, `\parallel`, `\ll`, `\gg`, `\mapsto`, `\leftarrow` (`\gets`). `∥` is also one `\|` between two operands, as in D(P ∥ Q). Notation only | `X 0 1 2 \:N ∼` |
+| `∣` | 2 | "given", or "divides": `\mid` outside set braces, P(A ∣ B), a ∣ b. It binds loosest of all but the comma, so P(A ∣ B, C) reads A ∣ B and then C. In LaTeX a plain bar inside the brackets of `P`, `p`, `E` or `\Pr` is read as it too. Notation only | `A B ∣` |
+| `⊗` `⊙` `∘` | 2 | `\otimes`, `\odot`, `\circ` between operands (binding like `*`). Notation only | `A B ⊗` |
+| `‥` | 2 | a range of numbers, from `0.67\text{–}0.71` (`\text{-}`, `\text{--}`, `\text{ to }`, `\textendash`) or the word `to` between two numbers (`0.67 to 0.71`): drawn 0.67–0.71, said "0.67 to 0.71". A bare dash between operands, `5 – 3`, is a minus. Notation only | `0.67 0.71 ‥` |
+| `norm` | 1 | ‖x‖, from `\|x\|`, `\lVert x \rVert`, `\left\| x \right\|`, `‖x‖`: \|x\| for a number, the length of a vector (`evaluate`, `calculate`); the code outputs refuse it | `x norm` |
 | `&` `\|` `\not` `\xor` `\nand` `\nor` | 2 (`\not`: 1) | logic | |
 | `\implies` `\iff` | 2 | p ⇒ q (not p, or q) and p ⇔ q (both or neither), looser than every other logic operator. Read from `\Rightarrow`, `\implies`, `⇒`, `\iff`, `\Leftrightarrow`, `⇔` | `p q \implies` |
 | `?:` | 3 | condition, then, else | `c a b ?:` |
@@ -91,6 +98,10 @@ brackets, the whole conditional is the right side. `f(x) = x < 0 ? x^2 : 2x` is 
 (`x 1 \:f x 0 < x 2 ^ 2 x * ?: =`), since comparing f(x) with a true/false value is never what is meant.
 Brackets keep the test: `(y = x > 0) ? 1 : 2` is `y x 0 > = 1 2 ?:`, and the text, JavaScript and GLSL outputs
 write that bracket so it reads back the same.
+
+The "notation only" operators are listed in `NOTATION` (exported: symbol → [precedence, LaTeX command]); an
+operator's definition has `notation: true`. Every display writes the symbol between its operands; JavaScript, Python,
+SQL, a spreadsheet and GLSL refuse it by name ("No SQL for ⊆ (it is notation, with no value)"), and so does `evaluate`.
 
 Variadic — a count token comes first:
 
@@ -124,6 +135,30 @@ The code outputs write that product too: JavaScript an inline helper, Python and
 
 The full table, with precedences, is `src/operators.js`; `operator(token)`
 looks one up at run time.
+
+## What is kept beside the postfix
+
+The postfix says what an expression means. Three things about how it was written are kept beside it, by postfix
+index, in `parseSteps().written` (and as `node.written` on the tree `parseTree()` returns); postfix input carries none:
+
+| `written` | On | From | The displays |
+| --- | --- | --- | --- |
+| `'dot'` `'cross'` | a `*` | `a \cdot b`, `a \times b` | write the sign |
+| `'()'` `'[]'` | a `*` | a name against a bracket that would otherwise lose it: `P(c_i)`, `L(\gamma)`, `w_i(g)`, `E[X]`, `d(g, x_i)`, `P(A \mid B)`, `T(n/2)` | write the bracket, and say "P of c sub i" |
+| `'()'` `'[]'` | a `^` | a power on such a bracket: `E[X]^2` is `E X 2 ^ *` | write `E[X]^2` |
+
+A name here is a letter or word, one with a subscript, or one with a mark or in another alphabet (`\hat{p}_s`,
+`\mathcal{L}`). The bracket is not kept after a number or another bracket (`2(x)`, `(a + b)(c)`), around a sum
+(`x(x + 1)` is bracketed anyway, and is the product it always was), or for `x(x)` and `e(x)`. `x(t)` and `f(x + 1)`
+are calls, as before. Nothing about the value changes: `evaluate`, `calculate` and the code outputs see a product.
+
+A few symbols stand for things that have no token of their own: `\blank` is the missing side of a relation at the
+start or the end of the input (`≤ 4` is `\blank 4 ≤`, `x ≈` is `x \blank ≈`), drawn as nothing; `\max` and `\min`
+are the names in `\max_{a ∈ A} Q` (a name with a subscript, times Q: with brackets, `max(a, b)` is the function);
+`∂ ∇ ∀ ∃ ℓ ⊤ ⋃ ⋂ △` are read as letters (`\partial f` is `∂ f *`). Several subscripts are a `{}` list under the
+`_` (`x_{i,j}` is `x i j 2 {} _`, written back without braces), and round brackets written inside a subscript's
+braces are kept as a `()` of one (`q_{(1)}` is `q 1 1 () _`). `\mathcal{L}`, `\mathbb{E}`, `\mathfrak{g}`,
+`\boldsymbol{\beta}` are one-argument `\:name` functions, like `\hat{p}`; LaTeX writes them back as they were.
 
 ## Compared with MathZetta CAS
 

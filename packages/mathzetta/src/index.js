@@ -22,21 +22,22 @@
  */
 
 import { fromPostfix } from './tree.js';
-import { operatorNames, precedenceOf } from './operators.js';
+import { operatorNames, precedenceOf, NOTATION } from './operators.js';
 import { isNumber } from './parse/vocabulary.js';
 
-export const version = '1.5.1';
+export const version = '1.6.0';
 
 export { parse, parse as parseToPostfix, parseSteps, parseTree, clean, setBlockHandler } from './parse/index.js';
 export { fromPostfix, toPostfix, asTree, walk, firstVariable, num, sym, op, leaf } from './tree.js';
 export { treeOf } from './input.js';
 export {
-    operator, operatorNames, isOperator, precedenceOf, needsParens, isCustomFunction, VARIADIC, CUSTOM_PREFIX,
+    operator, operatorNames, isOperator, precedenceOf, needsParens, isCustomFunction, VARIADIC, CUSTOM_PREFIX, NOTATION,
 } from './operators.js';
 // How a tree reads when written out — shared by every outputter, and by Inline Math.
 export {
     GREEK, bracketOp, needsBrackets, unaryNeedsBrackets, isImplicitProduct, bracketedSides, isMinusOneTimes,
     startsWithSign, isVariable, firstLeaf, smallWhole, customName, derivativeOrder, MATRICES, matrixRows,
+    writtenBrackets, OPERATOR_NAMES, BLANK,
 } from './common.js';
 
 /** Is this array well-formed standard postfix? */
@@ -59,13 +60,14 @@ export function getSupportedOperations() {
         trigonometric: ['sin', 'cos', 'tan', 'csc', 'sec', 'cot', 'sinh', 'cosh', 'tanh'],
         inverse_trig: ['arcsin', 'arccos', 'arctan', 'arcsec', 'arccsc', 'arccot', 'arcsinh', 'arccosh', 'arctanh', 'atan2'],
         logarithmic: ['ln', 'log', 'loglog', 'logloglog', 'expm1'],
-        functions: ['sqrt', 'root', 'abs', 'floor', 'ceil', 'round', 'max', 'min', 'gcd', 'mean', 'random'],
+        functions: ['sqrt', 'root', 'abs', 'norm', 'floor', 'ceil', 'round', 'max', 'min', 'gcd', 'mean', 'random'],
         calculus: ['der', 'int', 'lim', 'evaluated'],
         summation: ['sum', 'prod', '\\sumidx', '\\prodidx'],
         comparison: ['=', '===', '≠', '≠=', '<', '>', '≤', '≥', '≈', '≡', '∈', '∉', '→'],
         logical: ['&', '|', '\\not', '\\xor', '\\nor', '\\nand', '\\implies', '\\iff', '?:'],
         combinatorics: ['perm', 'comb'],
-        sets: ['∪', '∩', 'setbuilder'],
+        sets: ['∪', '∩', '∖', '⊆', '⊂', '⊇', '⊃', '⊊', '⊈', '⊄', '∋', 'setbuilder'],
+        notation: ['‥', '∼', '∝', '≅', '⊥', '∥', '≪', '≫', '↦', '←', '∣', '⊗', '⊙', '∘'],
         matrices: ['pmatrix', 'bmatrix', 'vmatrix', 'det'],
         groups: ['()', '[]', '{}', '(]', '[)', 'pm'],
         misc: ['_', 'pmod', 'fixed'],

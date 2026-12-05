@@ -2,6 +2,44 @@
 
 Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@mathzetta/cas`.
 
+## mathzetta 1.6.0 and @mathzetta/inlinemath 0.5.0
+
+Not published yet. Notation from papers and blog posts — set theory, norms,
+ranges, probability — that was read as products of unknown names, or drawn without the brackets it was written with.
+`test/cases/notation.tsv` has what now reads; docs/how-it-works.md ("Known gaps") what still doesn't. Existing input
+reads as it did: no test expectation changed.
+
+- **A name against a bracket keeps the bracket: `P(c_i)`, `L(\gamma)`, `w_i(g)`, `\hat{p}_s(g)`, `E[X]`,
+  `E[X]^2`, `d(g, x_i)`.** MathZetta can't know P is a function, so these stay products (`P c i _ *`), but they were
+  drawn Pcᵢ and Lγ. The bracket is now kept beside the postfix (`parseSteps().written`: `'()'` or `'[]'`, as `'dot'` and
+  `'cross'` are for · and ×), and LaTeX, MathML, text, speech ("P of c sub i") and Inline Math write it. Not after a
+  number or a bracket, not around a sum (`x(x + 1)` is as it was). A bracket after a subscript belongs to the whole
+  name: `w_i(g)` was read as w with the subscript i(g).
+- **Sets:** `\setminus` (`∖`, with a value for written-out sets), `\subseteq` `\subset` `\supseteq` `\supset`
+  `\subsetneq` `\nsubseteq` `\not\subset` `\ni`; `\{c_i\}` is a set of one (it lost its braces); `\mid` outside
+  set braces is "given" (`∣`), and in LaTeX so is a bar in the brackets of `P`, `p`, `E`, `\Pr`.
+- **Norms:** `\|x\|`, `\lVert x \rVert`, `\left\| x \right\|`, `‖x‖` are `x norm` (|x| for a number, a vector's
+  length); they were a stray backslash and an absolute value.
+- **Ranges and dashes:** `0.67\text{–}0.71`, `0.67\text{-}0.71` and `0.67 to 0.71` (the word between two numbers)
+  are the range `0.67 0.71 ‥`. An en or em dash between operands is a minus:
+  `5 – 3` was read as 5 · (−3).
+- **Notation with no value** (`NOTATION`, a new export; `operator(op).notation`): `∼ ∝ ≅ ⊥ ∥ ≪ ≫ ↦ ← ⊗ ⊙ ∘` and the
+  set relations. Displays write the symbol; the code outputs and `evaluate` refuse it by name.
+- **One-sided relations** at the start or the end of the input: `\le 4`, `\approx 3.14`, `x =` (the missing side is
+  the symbol `\blank`, drawn as nothing).
+- **Subscripts:** `x_{i,j}` (a list under `_`; it was refused), `q_{(1)}` keeps its brackets, and text writes a
+  compound subscript in braces (`w_{t + 1}`: it wrote `w_t + 1`).
+- **Letters:** `\mathcal{L}`, `\mathbb{E}`, `\mathfrak{g}`, `\boldsymbol{\beta}` are written back by LaTeX as they
+  were (as are `\hat{p}`, `\bar{x}`, `\vec{v}`: they were `\operatorname{hat}(p)`), drawn by MathML with
+  `mathvariant` and by Inline Math as Unicode's letters; `∂ ∇ ∀ ∃ ℓ ⊤ ⋃ ⋂ △` are read as letters; `\max_{a \in A}`,
+  `\arg\max_\theta`, `\sup_x` are names with a subscript. `\leftarrow` is no longer read as `\le` and `ftarrow`.
+- **Inline Math:** all of the above drawn (double bars for a norm, `.mv-alt` for the other alphabets, a space instead
+  of a dot between a number and a unit, `85 mi`); a LaTeX command MathZetta doesn't know is shown as typed
+  (`.mv-unknown`) instead of as an upright word between dots.
+- **MathZetta CAS:** the new operators are in its table (`src/ops.js`), carried and not rewritten.
+- Sizes: `mathzetta.min.js` 273.9 → 283.4 KB (+3.5%), `mathzetta.core.min.js` 85.7 → 91.0 KB;
+  `inlinemath.global.min.js` 216.7 → 227.4 KB (+4.9%; 73.7 → 77.5 KB gzipped), `inlinemath.css` 11.5 → 12.4 KB.
+
 ## @mathzetta/cas 0.3.6
 
 Not published yet. Found by reading the steps of some nine hundred worked problems (calcvidnew's `test/sound.test.mjs`).

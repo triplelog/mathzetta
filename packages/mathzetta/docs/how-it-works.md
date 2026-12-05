@@ -48,6 +48,8 @@ a function.
 | `x(t)`, `y(0)` | x applied to t, y applied to 0 | A letter applied to one other letter or a number is a function (as in `a(t) = v'(t)`). Write `x * (t)`, or `values: ['x']`. |
 | `x(x+1)`, `x(x)`, `e(x+1)` | x · (x + 1), x · x, e · (x + 1) | Anything more inside, the same letter, or `e` is a product. Use `names: ['x']` to make `x` a function. |
 | `ab(c)` | a · b(c) | Only the last letter is the function. |
+| `P(c_i)`, `L(\gamma)`, `w_i(g)`, `E[X]` | P · cᵢ, L · γ, wᵢ · g, E · X — products, written with their brackets | MathZetta can't know P is a function, so the value is a product; the displays keep the bracket and say "P of c sub i" (docs/postfix.md, "What is kept beside the postfix"). Use `names: ['P']` for a real call. |
+| `E[X]^2` | E · X², written E[X]² | As `x(y)^2` is x · y². |
 
 ### Side by side: implicit products and division
 
@@ -103,6 +105,16 @@ Writing two things side by side multiplies them with the same priority as `*` an
 
 | You type | MathZetta reads |
 |---|---|
+| `5 – 3`, `0.67–0.71` | 5 − 3, 0.67 − 0.71: an en or em dash between operands is a minus |
+| `0.67\text{–}0.71`, `0.67\text{-}0.71`, `3\text{ to }5`, `3 to 5` | the range 0.67–0.71 (`‥`): a dash marked as text is never a minus, and `to` between two numbers is a range (`x to 5` is still x·t·o·5) |
+| `P(A \mid B)`, `a \mid b` | A given B (`∣`); `\mid` inside `\{ \}` is still "such that" |
+| `P(A \| B) = \frac{1}{2}` | A given B: in LaTeX, a bar in the brackets of `P`, `p`, `E`, `\Pr` or `\mathbb{P}` |
+| `P(A \| B)` with no LaTeX in it | P · (A or B), as `a \| b` everywhere |
+| `\\|a\\|\\|b\\|`, `D(P \\| Q)` | ‖a‖ · ‖b‖; P ∥ Q (one bar between two operands) |
+| `\{c_i\}`, `{c_i}` | the set holding cᵢ; plain braces around one thing are a group, cᵢ |
+| `x_{i,j}`, `q_{(1)}` | x with the subscripts i, j; q with the subscript (1), brackets kept |
+| `\le 4`, `x \approx` | a relation with a side missing, at the start or the end only |
+| `\max_{a \in A} Q`, `\max(a, b)` | the name max with a subscript, times Q; the function max |
 | `\|a\|\|b\|` | \|a\| · \|b\| |
 | `a \| b` | a or b |
 | `\{x \| x > 0\}`, `{x : x > 0}` | the set of x with x > 0 |
@@ -499,3 +511,18 @@ tables don't cover yet. The same checks run in a browser on
   "evaluated at" bar `\left.\frac{dy}{dx}\right|_{x=1}`.
 - Primes and Leibniz derivatives are kept as notation: `f′(x)` is a
   function named f′, and `dy/dx` is `der(y, x)` — nothing computes them.
+
+Notation from papers and blog posts (test/cases/notation.tsv has what works). Not yet:
+
+- A LaTeX command MathZetta doesn't know (`\foo`) becomes a name, `\foo`, multiplied by its neighbours. Inline Math
+  shows it as typed, so it is seen; nothing warns. Because the longest known command wins at each position, an
+  unknown command that starts with a known one is read out of it (`\triangleleft` as △ then `left`).
+- `\langle x, y \rangle` (an inner product), `f : A \to B`, a bare list `x_1, \ldots, x_n`, and
+  `\exists x : P` are refused or read oddly.
+- Partial derivatives are products of the letter ∂ (`\frac{\partial f}{\partial x}` draws right and is not `der`);
+  `\nabla f` likewise. `\bigcup_{i=1}^{n} A_i` is the letter ⋃ with a subscript and an exponent, not a big operator.
+- `\max_x f(x)`, `\arg\max`, `\sup`, `\inf` with a subscript are names, not operators over a set.
+- `\mathbf{x}` of one letter is read as plain x (so it has a value); `\boldsymbol{x}` and `\bm{x}` stay bold.
+- Units with a slash, `\text{ m/s}`, are a division of names.
+- `P(A | B)` with no LaTeX command anywhere in the input is still "A or B".
+- `\log` is the natural log everywhere (O(n \log n) is written n ln n); a base is `\log_2`.

@@ -21,7 +21,7 @@
 import {
     GREEK, needsBrackets, unaryNeedsBrackets, isMinusOneTimes, isImplicitProduct, isVariable,
     firstLeaf, customName, derivativeOrder, bracketedSides, bracketOp, firstVariable,
-    isCustomFunction, precedenceOf, toAudioSpeech, MATRICES, matrixRows,
+    isCustomFunction, precedenceOf, toAudioSpeech, MATRICES, matrixRows, operator,
 } from './mathzetta.js';
 import { svg } from './glyphs.js';
 
@@ -69,6 +69,33 @@ const ACCENTS = { vec: '→', hat: 'ˆ', widehat: 'ˆ', tilde: '˜', dot: '˙', 
 const SHORT_LETTER = /^[acegmnopqrsuvwxyzαγεημνοπρστυχω]$/;
 const isShortLetter = (node) => node?.type === 'symbol' && SHORT_LETTER.test(GREEK[node.value] ?? node.value);
 const DECORATIONS = ['boxed', 'overline', 'bar', 'underline', 'cancel', ...Object.keys(ACCENTS)];
+/**
+ * Letters in another alphabet, \mathcal{L}, \mathbb{E}, \mathfrak{g}: where Unicode's letters start (capitals, small
+ * letters), and the ones it keeps elsewhere. \boldsymbol{β}, \mathsf{x} and \mathtt{x} are a class on the letter.
+ */
+const ALPHABETS = {
+    mathcal: [0x1D49C, 0x1D4B6, { B: 'ℬ', E: 'ℰ', F: 'ℱ', H: 'ℋ', I: 'ℐ', L: 'ℒ', M: 'ℳ', R: 'ℛ', e: 'ℯ', g: 'ℊ', o: 'ℴ' }],
+    mathfrak: [0x1D504, 0x1D51E, { C: 'ℭ', H: 'ℌ', I: 'ℑ', R: 'ℜ', Z: 'ℨ' }],
+    mathbb: [0x1D538, 0x1D552, { C: 'ℂ', H: 'ℍ', N: 'ℕ', P: 'ℙ', Q: 'ℚ', R: 'ℝ', Z: 'ℤ' }, 0x1D7D8],
+};
+ALPHABETS.mathscr = ALPHABETS.mathcal;
+const STYLES = ['mathbf', 'boldsymbol', 'bm', 'mathsf', 'mathtt'];
+/** The letter (or digit, for \mathbb{1}) in that alphabet, or null. */
+function inAlphabet(name, ch) {
+    const [upper, lower, apart, digits] = ALPHABETS[name];
+    if (apart[ch]) return apart[ch];
+    if (/^[A-Z]$/.test(ch)) return String.fromCodePoint(upper + ch.charCodeAt(0) - 65);
+    if (/^[a-z]$/.test(ch)) return String.fromCodePoint(lower + ch.charCodeAt(0) - 97);
+    if (/^[0-9]$/.test(ch) && digits) return String.fromCodePoint(digits + Number(ch));
+    return null;
+}
+/** The symbol MathZetta puts where a relation has no side (≤ 4), and the brackets of a product written P(c_i) or E[X]. */
+const BLANK = '\\blank';
+const writtenBrackets = (node) => (node.written === '()' || node.written === '[]' ? [...node.written] : null);
+/** A word (rate, mi), as against a letter: what a number before it measures. */
+const isWord = (node) => node.type === 'symbol' && /^[A-Za-z]{2,}$/.test(node.value) && !GREEK[node.value];
+/** max_x, argmin_θ, sup_x: an operator's name, perhaps with what it ranges over under it. */
+const isOperatorName = (node) => (node.op === '_' ? isOperatorName(node.args[0]) : node.type === 'symbol' && /^(\\max|\\min|argmax|argmin|sup|inf)$/.test(node.value));
 
 export const DEFAULTS = {
     prefix: 'mv',
@@ -175,7 +202,7 @@ class Layout {
             if (k !== 'class' && k !== 'style' && /^[A-Za-z_:][\w:.-]*$/.test(k)) attrs += ` ${k}="${escape(v)}"`;   // a name is a name: nothing that could close the tag
         }
         const style = [extra.style, this.o.style && this.o.style(node)].filter(Boolean).join(';');
-        const all = b.leaf ? ['n', ...kinds, b.leaf.kind] : ['n', ...kinds];
+        const all = b.leaf ? ['n', ...kinds, ...b.leaf.kind.split(' ')] : ['n', ...kinds];
         const cls = all.map((k) => `${this.p}-${k}`).concat(extra.class ? [escape(extra.class)] : []).join(' ');
         const content = b.leaf ? b.leaf.content : b.html;
         return { html: `<span class="${cls}"${style ? ` style="${escape(style)}"` : ''}${attrs}>${content}</span>`, h: b.h, d: b.d };
@@ -208,6 +235,7 @@ class Layout {
 
     symbol(v) {
         if (GREEK[v]) v = GREEK[v];
+        if (v === BLANK) return this.text('ord', '');
         if (LATEX_SYMBOLS[v]) return this.text('ord', LATEX_SYMBOLS[v]);   // a null-prototype table: toString is a name
         if (v === '\\+' || v === '\\-') return this.text('ord', v[1]);
         if (v === '-∞') return this.text('ord', MINUS + '∞');
@@ -216,7 +244,8 @@ class Layout {
         if (/^Δ[A-Za-z]$/.test(v)) return box(this.el('ord', 'Δ') + this.el('var', v[1]));
         if (/^d[A-Za-zα-ω]$/.test(v)) return box(this.el('ord', 'd') + this.el('var', v[1]));   // a differential: dx, dθ (the d upright)
         if (v.endsWith('⁻¹')) return this.script(this.symbol(v.slice(0, -2)), this.text('num', MINUS + '1'), { level: 0 });
-        if (/^\\[A-Za-z]+$/.test(v)) return this.text('name', v.slice(1));
+        if (v === '\\max' || v === '\\min') return this.text('name', v.slice(1));   // \max_{a ∈ A} Q
+        if (/^\\[A-Za-z]+$/.test(v)) return this.text('name unknown', v);   // a command MathZetta doesn't know: as typed, so it shows
         if (/^[A-Za-z]{2,}$/.test(v)) return this.text('name', v);   // upright, like \mathrm
         return this.text('ord', v);
     }
@@ -245,6 +274,12 @@ class Layout {
             return wrap(row(args.map((n, i) => (i ? [this.text('conj', op === '|' ? 'or' : 'and'), part(n)] : [part(n)])).flat()));
         }
         if (RELATIONS[op] && args.length === 2) return wrap(row(side(a, 'left'), this.rel(RELATIONS[op]), side(b, 'right')));
+        // notation (MathZetta's NOTATION: ⊆ ∖ ∼ ↦ …): the symbol between its sides; a range, 0.67–0.71, with no space
+        if (operator(op)?.notation && args.length === 2) {
+            if (op === '‥') return wrap(row(side(a, 'left'), this.text('ord', '–'), side(b, 'right')));
+            const sign = [33, 70].includes(precedenceOf(op)) ? this.text('bin alt', op) : this.text('rel alt', op === '∣' ? '|' : op);
+            return wrap(row(side(a, 'left'), sign, side(b, 'right')));
+        }
         if (BINARY[op] && args.length === 2) return wrap(row(side(a, 'left'), this.bin(BINARY[op]), side(b, 'right')));
 
         switch (op) {
@@ -268,7 +303,7 @@ class Layout {
                 return wrap(this.power(node, ctx));
             case '_': {   // (a + b)₁ keeps its brackets
                 const compound = bracketOp(a) && precedenceOf(bracketOp(a)) < 100;
-                return wrap(this.script(compound ? this.fence(r(a)) : r(a, { forceParens: true }), null, ctx, r(b, { level: ctx.level + 1 })));
+                return wrap(this.script(compound ? this.fence(r(a)) : r(a, { forceParens: true }), null, ctx, this.subscript(b, { ...ctx, level: ctx.level + 1 })));
             }
             case 'neg':
                 return wrap(row(this.text('sign', MINUS), unaryNeedsBrackets(op, a) ? this.fence(r(a)) : r(a, { before: ctx.before })));
@@ -286,6 +321,8 @@ class Layout {
                 return wrap(this.radical(r(b), this.render(a, { level: ctx.level + 2 })));
             case 'abs':
                 return wrap(this.fence(r(a), '|', '|'));
+            case 'norm':
+                return wrap(this.fence(r(a), '‖', '‖'));
             case 'floor':
                 return wrap(this.fence(r(a), '⌊', '⌋'));
             case 'ceil':
@@ -332,6 +369,11 @@ class Layout {
         return starts && !b.fenced ? this.fence(b) : b;
     }
 
+    /** What is written under a name: x_{i, j}, several subscripts, is a list with no brackets around it. */
+    subscript(b, ctx) {
+        return b.op === '{}' && b.args.length ? this.wrap(b, ['op', 'op-set'], this.list(b.args, ctx)) : this.render(b, ctx);
+    }
+
     list(args, ctx) {
         return row(args.map((n, i) => (i ? [this.punct(','), this.render(n, ctx)] : [this.render(n, ctx)])).flat());
     }
@@ -342,6 +384,13 @@ class Layout {
         if (isMinusOneTimes(node)) return row(this.text('sign', MINUS), unaryNeedsBrackets('neg', b) ? this.fence(this.render(b, ctx)) : this.render(b, ctx));
         const sides = bracketedSides(node);
         if (BIG_OPERATORS.includes(a.op)) sides.left = true;   // (∑ i)·x: the sum's body would take in the x
+        // a name written against a bracket, P(c_i), E[X], d(g, x_i): the bracket as written (MathZetta's node.written)
+        const brackets = writtenBrackets(node);
+        if (brackets) {
+            const inside = this.render(b, { ...ctx, forceParens: false, before: false, leftFactor: false });
+            const left = sides.left ? this.fence(this.render(a, ctx)) : this.render(a, { ...ctx, leftFactor: true });
+            return row(left, box(this.el('callgap', '')), GROUPS[b.op] ? inside : this.fence(inside, ...brackets));
+        }
         // a product typed with · or × shows it (MathZetta's node.written); otherwise a sign only where one is needed
         const implicit = !node.written && isImplicitProduct(a, b, sides);
         // "sin x · y" must keep its brackets: sin(x) y. Before another function it needn't: sin x cos x.
@@ -349,7 +398,9 @@ class Layout {
         const left = sides.left ? this.fence(this.render(a, ctx)) : this.render(a, { ...ctx, before: implicit && !nextIsCall, leftFactor: true });
         const right = sides.right ? this.fence(this.render(b, ctx)) : this.render(b, { ...ctx, before: ctx.before });
         // A thin space before a function name: 2 sin x, x² ln x.
-        const join = !implicit ? this.bin(node.written === 'cross' ? '×' : '·') : box(this.el(nextIsCall ? 'fnspace' : 'times', ''));
+        // 85 mi, 3 apples: a number before a word is set apart by a space, not a dot; so is what follows max_x or argmin_θ
+        const unit = !node.written && ((a.type === 'number' && isWord(b)) || isOperatorName(a));
+        const join = unit ? box(this.el('fnspace', '')) : !implicit ? this.bin(node.written === 'cross' ? '×' : '·') : box(this.el(nextIsCall ? 'fnspace' : 'times', ''));
         return row(left, join, right);
     }
 
@@ -376,6 +427,13 @@ class Layout {
         const name = customName(node.op);
         const args = node.args;
         if (DECORATIONS.includes(name) && args.length === 1) return this.decorate(name, this.render(args[0], ctx), args[0]);
+        if (args.length === 1 && (ALPHABETS[name] || STYLES.includes(name))) {
+            // \mathcal{L}, \mathbb{E}: Unicode's letter; \boldsymbol{β}: the letter, bold
+            const letter = ALPHABETS[name] && args[0].type !== 'op' ? inAlphabet(name, args[0].value) : null;
+            if (letter) return this.wrap(args[0], [args[0].type], this.text('ord alt', letter));
+            const b = this.render(args[0], ctx);
+            return box(this.el(`style style-${ALPHABETS[name] ? 'plain' : name}`, b.html), b.h, b.d);
+        }
         // f(x), g′(x): a one-letter function is italic like a variable; sgn(x) is upright.
         const head = /^[A-Za-z]′*(⁻¹)?$/.test(name) ? this.symbol(name) : this.word(name);
         return row(head, box(this.el('callgap', '')), this.fence(this.list(args, ctx)));
@@ -437,10 +495,11 @@ class Layout {
             return this.wrap(a, ['op', `op-${a.op}`], this.named(a, ctx, exponent()));
         }
         if (a.op === '_') {
-            const sub = this.render(a.args[1], up);
+            const sub = this.subscript(a.args[1], up);
             return this.wrap(a, ['op', 'op-subscript'], this.script(this.render(a.args[0], { ...ctx, forceParens: true }), exponent(), ctx, sub));
         }
         // (sin x)^{1/2}: a named function keeps its own name outside the brackets only as sin²x.
+        if (writtenBrackets(node)) return this.script(this.fence(this.render(a, { ...ctx, forceParens: false }), ...writtenBrackets(node)), exponent(), ctx);   // E[X]², as written
         const fenceBase = needsBrackets(node, a, 'left') || (a.type === 'number' && a.value.startsWith('-')) || a.op === '/' || NAMED.includes(a.op)
             || BIG_OPERATORS.includes(a.op);   // (∫x dx)², (∑ i)²: the exponent would sit on the body
         const base = fenceBase ? this.fence(this.render(a, ctx)) : this.render(a, { ...ctx, forceParens: true });
@@ -502,13 +561,13 @@ class Layout {
         const pad = tall ? 0.1 : 0;
         const side = (ch, where) => {
             if (!ch) return { html: '', w: 0 };
-            const w = { '(': 0.26, ')': 0.26, '{': 0.36, '}': 0.36 }[ch];
+            const w = { '(': 0.26, ')': 0.26, '{': 0.36, '}': 0.36 }[ch];   // (the literal has no entry a name could reach: ch is a bracket)
             if (w) {
                 const width = w + (tall ? Math.min(0.2, 0.05 * (height - 1)) : 0);
                 return { html: svg(ch, `${this.p}-delim ${this.p}-delim-${where}`, `width:${em(width)}`), w: width + 0.1 };
             }
-            const name = { '[': 'lbrack', ']': 'rbrack', '|': 'vert', '⌊': 'lfloor', '⌋': 'rfloor', '⌈': 'lceil', '⌉': 'rceil' }[ch];
-            return { html: this.el(`delim ${name} delim-${where}`, ''), w: ch === '|' ? 0.18 : 0.3 };
+            const name = { '[': 'lbrack', ']': 'rbrack', '|': 'vert', '‖': 'vert dvert', '⌊': 'lfloor', '⌋': 'rfloor', '⌈': 'lceil', '⌉': 'rceil' }[ch];
+            return { html: this.el(`delim ${name} delim-${where}`, ''), w: ch === '|' ? 0.18 : ch === '‖' ? 0.3 : 0.3 };
         };
         const l = side(open, 'l');
         const rr = side(close, 'r');
@@ -733,4 +792,4 @@ function startsWithCall(node) {
 
 // Lookup tables are keyed by what an expression holds: with no prototype, a name like toString or
 // constructor finds nothing rather than Object's own (and is drawn as the name it is).
-for (const table of [OP_CLASS, RELATIONS, BINARY, INVERSE, CALLS, GROUPS, LATEX_SYMBOLS, ACCENTS]) Object.setPrototypeOf(table, null);
+for (const table of [OP_CLASS, RELATIONS, BINARY, INVERSE, CALLS, GROUPS, LATEX_SYMBOLS, ACCENTS, ALPHABETS, ...Object.values(ALPHABETS).map((a) => a[2])]) Object.setPrototypeOf(table, null);

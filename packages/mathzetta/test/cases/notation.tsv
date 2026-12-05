@@ -1,0 +1,127 @@
+# notation.tsv — Notation that is written, not worked out: the math of blog posts and papers. Set theory beyond ∪ and ∩, norms, ranges, "given",
+# relations with no value, a name written against a bracket, one-sided relations, several subscripts. docs/postfix.md has the operators.
+# The outputs here are written from the postfix, as in every table; what is kept beside it (the bracket of P(c_i), E[X]) is in test/unit/display.test.js.
+Input	Postfix	Latex	Text	Speech
+# The blog formulas this file started from (a recruiting model: a choice model, set differences, norms, ranges)
+P(c_i \mid S_i) = \frac{e^{\gamma_{c_i}}}{\sum_{s \in S_i} e^{\gamma_s}}	["P","c","i","_","S","i","_","∣","*","e","γ","c","i","_","_","^","e","γ","s","_","^","s","S","i","_","∈","2","\\sumidx","/","="]	P\left(c_{i} \mid S_{i}\right) = \frac{e^{\gamma_{c_{i}}}}{\sum_{s \in S_{i}}{e^{\gamma_{s}}}}	P * (c_i ∣ S_i) = e^γ_{c_i} / sum(e^γ_s, s ∈ S_i)	P times the quantity c sub i divides S sub i, equals e to the gamma sub c sub i over the sum over s is in S sub i of e to the gamma sub s
+\mathcal{L}(\gamma) = -\sum_{i=1}^{N} \left( \gamma_{c_i} - \ln \sum_{s \in S_i} e^{\gamma_s} \right) + \frac{\lambda}{2} \|\gamma\|^2	["L","1","\\:mathcal","γ","*","γ","c","i","_","_","e","γ","s","_","^","s","S","i","_","∈","2","\\sumidx","ln","-","i","1","=","N","3","\\sumidx","neg","λ","2","/","γ","norm","2","^","*","+","="]	\mathcal{L}\gamma = -\sum_{i = 1}^{N}{\gamma_{c_{i}} - \ln\left(\sum_{s \in S_{i}}{e^{\gamma_{s}}}\right)} + \frac{\lambda}{2}\left\|\gamma\right\|^2	mathcal(L) * γ = -sum(γ_{c_i} - ln(sum(e^γ_s, s ∈ S_i)), i = 1, N) + λ / 2 * ‖γ‖^2	script L times gamma equals negative the sum from i equals 1 to N of gamma sub c sub i minus the natural log of the sum over s is in S sub i of e to the gamma sub s, plus lambda over 2 times the quantity the norm of gamma, squared
+q_i = \left( \sum_{s \in S_i \setminus \{c_i\}} e^{\gamma_s} \right)^{0.5}	["q","i","_","e","γ","s","_","^","s","S","i","_","c","i","_","1","{}","∖","∈","2","\\sumidx","0.5","^","="]	q_{i} = \sum_{s \in S_{i} \setminus \{c_{i}\}}{e^{\gamma_{s}}}^{0.5}	q_i = sum(e^γ_s, s ∈ S_i ∖ {c_i})^0.5	q sub i equals the quantity the sum over s is in S sub i set minus the set c sub i of e to the gamma sub s, to the 0.5
+S_i \setminus \{c_i\}	["S","i","_","c","i","_","1","{}","∖"]	S_{i} \setminus \{c_{i}\}	S_i ∖ {c_i}	S sub i set minus the set c sub i
+\text{Class Score} = \sum_{r=1}^{M} q_{(r)} \cdot 0.95^{\,r-1}	["Class Score","q","r","1","()","_","0.95","r","1","-","^","*","r","1","=","M","3","\\sumidx","="]	Class Score = \sum_{r = 1}^{M}{q_{(r)} \cdot 0.95^{r - 1}}	Class Score = sum(q_{(r)} * 0.95^(r - 1), r = 1, M)	Class Score equals the sum from r equals 1 to M of q sub r times 0.95 to the power of r minus 1
+q_{(1)}	["q","1","1","()","_"]	q_{(1)}	q_{(1)}	q sub 1
+\rho = 0.67\text{–}0.71	["ρ","0.67","0.71","‥","="]	\rho = 0.67\text{–}0.71	ρ = 0.67 ‥ 0.71	rho equals 0.67 to 0.71
+\rho \approx 0.43\text{–}0.47	["ρ","0.43","0.47","‥","≈"]	\rho \approx 0.43\text{–}0.47	ρ ≈ 0.43 ‥ 0.47	rho is approximately 0.43 to 0.47
+\le Y-4	["\\blank","Y","4","-","≤"]	{} \leq Y - 4	≤ Y - 4	is less than or equal to Y minus 4
+w_i(g) = \exp(-d(g, x_i)^2 / 2h^2)	["w","i","_","g","*","e","d","neg","g","x","i","_","2","()","2","^","*","2","/","h","2","^","*","^","="]	w_{i}g = e^{\frac{-d(g, x_{i})^2}{2}h^2}	w_i * g = e^(-d * (g, x_i)^2 / 2 * h^2)	w sub i g equals e to the negative d times the open interval from g to x sub i squared over 2 h squared
+\hat{p}_s(g) = \frac{W_s(g) + \alpha_0\, p_s}{W(g) + \alpha_0}	["p","1","\\:hat","s","_","g","*","W","s","_","g","*","α","0","_","p","s","_","*","+","g","1","\\:W","α","0","_","+","/","="]	\hat{p}_{s}g = \frac{W_{s}g + \alpha_{0}p_{s}}{W\left(g\right) + \alpha_{0}}	hat(p)_s * g = (W_s * g + α_0 * p_s) / (W(g) + α_0)	p hat sub s g equals the quantity W sub s g plus alpha sub 0 p sub s, over the quantity W of g plus alpha sub 0
+\hat{p}_s^{\text{blue}}(g)	["p","1","\\:hat","s","_","blue","^","g","*"]	\hat{p}_{s}^{\mathrm{blue}}g	hat(p)_s^blue * g	p hat sub s to the blue g
+L_s(g) = \hat{p}_s(g)/p_s	["L","s","_","g","*","p","1","\\:hat","s","_","g","*","p","s","_","/","="]	L_{s}g = \frac{\hat{p}_{s}g}{p_{s}}	L_s * g = hat(p)_s * g / p_s	L sub s g equals p hat sub s g over p sub s
+\frac{L_A(g)}{L_A(g) + L_B(g)}	["L","A","_","g","*","L","A","_","g","*","L","B","_","g","*","+","/"]	\frac{L_{A}g}{L_{A}g + L_{B}g}	L_A * g / (L_A * g + L_B * g)	L sub A g over the quantity L sub A g plus L sub B g
+P(s \mid x_i) = \frac{M_s \, K(d_{i,s})}{\sum_{k=1}^{69} M_k \, K(d_{i,k})}, \qquad K(d) = (d + 85\text{ mi})^{-1.49}	["P","s","x","i","_","∣","*","M","s","_","K","*","d","i","s","2","{}","_","*","M","k","_","K","*","d","i","k","2","{}","_","*","k","1","=","69","3","\\sumidx","/","=","d","1","\\:K","d","85","mi","*","+","-1.49","^","=","&"]	P\left(s \mid x_{i}\right) = \frac{M_{s}Kd_{i, s}}{\sum_{k = 1}^{69}{M_{k}Kd_{i, k}}} \land K\left(d\right) = \left(d + 85 \cdot \mathrm{mi}\right)^{-1.49}	P * (s ∣ x_i) = M_s * K * d_{i, s} / sum(M_k * K * d_{i, k}, k = 1, 69) ∧ K(d) = (d + 85 * mi)^-1.49	P times the quantity s divides x sub i, equals M sub s K d sub i, s over the sum from k equals 1 to 69 of M sub k K d sub i, k and K of d equals the quantity d plus 85 times mi, to the negative 1.49
+\text{Elo}_t = 1500 + \frac{400}{\ln 10}\gamma_t	["Elo","t","_","1500","400","10","ln","/","γ","t","_","*","+","="]	\mathrm{Elo}_{t} = 1500 + \frac{400}{\ln\left(10\right)}\gamma_{t}	Elo_t = 1500 + 400 / ln(10) * γ_t	Elo sub t equals 1500 plus 400 over the natural log of 10 gamma sub t
+M_{\text{actual}}	["M","actual","_"]	M_{\mathrm{actual}}	M_actual	M sub actual
+n_\text{eff}	["n","eff","_"]	n_{\mathrm{eff}}	n_eff	n sub eff
+\sqrt{\text{FBS offers}}	["FBS offers","sqrt"]	\sqrt{FBS offers}	√(FBS offers)	the square root of FBS offers
+# A name written against a bracket: a product still (the postfix has only *), but the bracket is kept as written (parseSteps' written: "()" or "[]")
+P(c_i)	["P","c","i","_","*"]	Pc_{i}	P * c_i	P c sub i
+L(\gamma)	["L","γ","*"]	L\gamma	L * γ	L gamma
+K(d_{is})	["K","d","i","s","*","_","*"]	Kd_{is}	K * d_{i * s}	K d sub i s
+w_i(g)	["w","i","_","g","*"]	w_{i}g	w_i * g	w sub i g
+f_1(x)	["f","1","_","x","*"]	f_{1}x	f_1 * x	f sub 1 x
+x_1(t)	["x","1","_","t","*"]	x_{1}t	x_1 * t	x sub 1 t
+E[X]	["E","X","*"]	EX	E * X	E X
+d(g, x_i)	["d","g","x","i","_","2","()","*"]	d(g, x_{i})	d * (g, x_i)	d times the open interval from g to x sub i
+P(X \ge t)	["P","X","t","≥","*"]	P\left(X \geq t\right)	P * (X ≥ t)	P times the quantity X is greater than or equal to t
+T(n/2)	["T","n","2","/","*"]	T\frac{n}{2}	T * (n / 2)	T times n over 2
+2P(c_i)	["2","P","*","c","i","_","*"]	2Pc_{i}	2 * P * c_i	2 P c sub i
+E[X]^2	["E","X","2","^","*"]	EX^2	E * X^2	E X squared
+P(A)^2	["A","1","\\:P","2","^"]	P\left(A\right)^2	P(A)^2	the quantity P of A, squared
+x(x+1)	["x","x","1","+","*"]	x\left(x + 1\right)	x * (x + 1)	x times the quantity x plus 1
+a[b-c]	["a","b","c","-","*"]	a\left(b - c\right)	a * (b - c)	a times the quantity b minus c
+x(x)	["x","x","*"]	xx	x * x	x x
+e(x)	["e","x","*"]	ex	e * x	e x
+2(x)	["2","x","*"]	2x	2 * x	2 x
+(a+b)(c)	["a","b","+","c","*"]	\left(a + b\right)c	(a + b) * c	the quantity a plus b, times c
+# Dashes and ranges: a dash between operands is a minus; a range is written with \text{–}
+5 – 3	["5","3","-"]	5 - 3	5 - 3	5 minus 3
+x — 2	["x","2","-"]	x - 2	x - 2	x minus 2
+0.67–0.71	["0.67","0.71","-"]	0.67 - 0.71	0.67 - 0.71	0.67 minus 0.71
+0.67\text{–}0.71	["0.67","0.71","‥"]	0.67\text{–}0.71	0.67 ‥ 0.71	0.67 to 0.71
+0.67\text{--}0.71	["0.67","0.71","‥"]	0.67\text{–}0.71	0.67 ‥ 0.71	0.67 to 0.71
+3\text{ to }5	["3","5","‥"]	3\text{–}5	3 ‥ 5	3 to 5
+2017\textendash 2022	["2017","2022","‥"]	2017\text{–}2022	2017 ‥ 2022	2017 to 2022
+2‥5	["2","5","‥"]	2\text{–}5	2 ‥ 5	2 to 5
+# Sets
+\{c_i\}	["c","i","_","1","{}"]	\{c_{i}\}	{c_i}	the set c sub i
+A \cup \{c_i\}	["A","c","i","_","1","{}","∪"]	A \cup \{c_{i}\}	A ∪ {c_i}	A union the set c sub i
+\{x\} \subseteq A	["x","1","{}","A","⊆"]	\{x\} \subseteq A	{x} ⊆ A	the set x is a subset of or equal to A
+A \setminus B	["A","B","∖"]	A \setminus B	A ∖ B	A set minus B
+A \backslash B	["A","B","∖"]	A \setminus B	A ∖ B	A set minus B
+A ∖ B	["A","B","∖"]	A \setminus B	A ∖ B	A set minus B
+A \subseteq B	["A","B","⊆"]	A \subseteq B	A ⊆ B	A is a subset of or equal to B
+A \subset B	["A","B","⊂"]	A \subset B	A ⊂ B	A is a subset of B
+A \supseteq B	["A","B","⊇"]	A \supseteq B	A ⊇ B	A is a superset of or equal to B
+A \supset B	["A","B","⊃"]	A \supset B	A ⊃ B	A is a superset of B
+A \subsetneq B	["A","B","⊊"]	A \subsetneq B	A ⊊ B	A is a proper subset of B
+A \not\subseteq B	["A","B","⊈"]	A \nsubseteq B	A ⊈ B	A is not a subset of or equal to B
+A \nsubseteq B	["A","B","⊈"]	A \nsubseteq B	A ⊈ B	A is not a subset of or equal to B
+A \not\subset B	["A","B","⊄"]	A \not\subset B	A ⊄ B	A is not a subset of B
+A \ni x	["A","x","∋"]	A \ni x	A ∋ x	A contains x
+\mathcal{P}(A)	["P","1","\\:mathcal","A","*"]	\mathcal{P}A	mathcal(P) * A	script P times A
+\bigcup_{i=1}^{n} A_i	["⋃","i","1","=","_","n","^","A","i","_","*"]	\bigcup _{i = 1}^nA_{i}	⋃_{i = 1}^n * A_i	the union sub i equals 1 to the n A sub i
+A \triangle B	["A","△","*","B","*"]	A\triangle B	A * △ * B	A triangle B
+\forall x \in A	["∀","x","*","A","∈"]	\forall x \in A	∀ * x ∈ A	for all x is in A
+\mathbb{F}_2	["F","1","\\:mathbb","2","_"]	\mathbb{F}_{2}	mathbb(F)_2	double-struck F sub 2
+|A \setminus B| = |A| - |A \cap B|	["A","B","∖","abs","A","abs","A","B","∩","abs","-","="]	\left|A \setminus B\right| = \left|A\right| - \left|A \cap B\right|	|A ∖ B| = |A| - |A ∩ B|	the absolute value of A set minus B, equals the absolute value of A minus the absolute value of A intersect B
+# Given: \mid outside a set; a bar in the brackets of P, p, E, \Pr (LaTeX only)
+P(A \mid B)	["P","A","B","∣","*"]	P\left(A \mid B\right)	P * (A ∣ B)	P times the quantity A divides B
+P(A | B) = \frac{1}{2}	["P","A","B","∣","*","1","2","/","="]	P\left(A \mid B\right) = \frac{1}{2}	P * (A ∣ B) = 1 / 2	P times the quantity A divides B, equals one half
+E[X \mid Y = y]	["E","X","Y","y","=","∣","*"]	E\left(X \mid Y = y\right)	E * (X ∣ Y = y)	E times the quantity X divides Y equals y
+p(x \mid \theta, \phi)	["p","x","θ","∣","φ","2","()","*"]	p(x \mid \theta, \phi)	p * (x ∣ θ, φ)	p times the open interval from x divides theta to phi
+a \mid b	["a","b","∣"]	a \mid b	a ∣ b	a divides b
+P(A | B)	["P","A","B","|","*"]	P\left(A \lor B\right)	P * (A ∨ B)	P times the quantity A or B
+# Norms
+\|x\|	["x","norm"]	\left\|x\right\|	‖x‖	the norm of x
+\|x - y\|^2	["x","y","-","norm","2","^"]	\left\|x - y\right\|^2	‖x - y‖^2	the quantity the norm of x minus y, squared
+\lVert x \rVert_1	["x","norm","1","_"]	\left\|x\right\|_{1}	‖x‖_1	the norm of x sub 1
+\left\| x \right\|	["x","norm"]	\left\|x\right\|	‖x‖	the norm of x
+\|a\|\|b\|	["a","norm","b","norm","*"]	\left\|a\right\|\left\|b\right\|	‖a‖ * ‖b‖	the norm of a times the norm of b
+‖x‖	["x","norm"]	\left\|x\right\|	‖x‖	the norm of x
+D_{KL}(P \| Q)	["D","K","L","*","_","P","Q","∥","*"]	D_{KL}\left(P \parallel Q\right)	D_{K * L} * (P ∥ Q)	D sub K L times the quantity P is parallel to Q
+# Relations and operations that are only notation
+X \sim N(0, 1)	["X","N","0","1","2","()","*","∼"]	X \sim N(0, 1)	X ∼ N * (0, 1)	X tilde N times the open interval from 0 to 1
+y \propto x^2	["y","x","2","^","∝"]	y \propto x^2	y ∝ x^2	y is proportional to x squared
+x \ll y	["x","y","≪"]	x \ll y	x ≪ y	x is much less than y
+x \gg 1	["x","1","≫"]	x \gg 1	x ≫ 1	x is much greater than 1
+x \mapsto x^2	["x","x","2","^","↦"]	x \mapsto x^2	x ↦ x^2	x maps to x squared
+\theta \leftarrow \theta - \eta g	["θ","θ","η","g","*","-","←"]	\theta \leftarrow \theta - \eta g	θ ← θ - η * g	theta gets theta minus eta g
+a \perp b	["a","b","⊥"]	a \perp b	a ⊥ b	a is perpendicular to b
+a \parallel b	["a","b","∥"]	a \parallel b	a ∥ b	a is parallel to b
+A \cong B	["A","B","≅"]	A \cong B	A ≅ B	A is congruent to B
+A \otimes B	["A","B","⊗"]	A \otimes B	A ⊗ B	A tensor B
+x \odot y	["x","y","⊙"]	x \odot y	x ⊙ y	x circled dot y
+f \circ g	["f","g","∘"]	f \circ g	f ∘ g	f composed with g
+# A relation with one side missing, at the start or the end
+\approx 3.14	["\\blank","3.14","≈"]	{} \approx 3.14	≈ 3.14	is approximately 3.14
+\ge 0	["\\blank","0","≥"]	{} \geq 0	≥ 0	is greater than or equal to 0
+> 0	["\\blank","0",">"]	{} > 0	> 0	is greater than 0
+\rho \approx	["ρ","\\blank","≈"]	\rho \approx {}	ρ ≈	rho is approximately
+x =	["x","\\blank","="]	x = {}	x =	x equals
+# Subscripts: several, and round brackets written inside the braces
+x_{i,j}	["x","i","j","2","{}","_"]	x_{i, j}	x_{i, j}	x sub i, j
+\rho_{X,Y}	["ρ","X","Y","2","{}","_"]	\rho_{X, Y}	ρ_{X, Y}	rho sub X, Y
+x_{i,j}^2	["x","i","j","2","{}","_","2","^"]	x_{i, j}^2	x_{i, j}^2	x sub i, j squared
+q_{(r)}	["q","r","1","()","_"]	q_{(r)}	q_{(r)}	q sub r
+w_{t+1}	["w","t","1","+","_"]	w_{t + 1}	w_{t + 1}	w sub t plus 1
+# Letters in another alphabet, signs that stand where a letter does, and operators with what they range over
+\mathcal{L}	["L","1","\\:mathcal"]	\mathcal{L}	mathcal(L)	script L
+\mathbb{E}[X]	["E","1","\\:mathbb","X","*"]	\mathbb{E}X	mathbb(E) * X	double-struck E times X
+\mathfrak{g}	["g","1","\\:mathfrak"]	\mathfrak{g}	mathfrak(g)	fraktur g
+\boldsymbol{\beta}	["β","1","\\:boldsymbol"]	\boldsymbol{\beta}	boldsymbol(β)	beta
+\frac{\partial f}{\partial x}	["∂","f","*","∂","x","*","/"]	\frac{\partial f}{\partial x}	∂ * f / (∂ * x)	partial f over partial x
+\nabla_\theta J(\theta)	["∇","θ","_","J","*","θ","*"]	\nabla _{\theta}J\theta	∇_θ * J * θ	del sub theta J theta
+\ell_2	["ℓ","2","_"]	\ell _{2}	ℓ_2	ell sub 2
+\max_{a \in A} Q(s, a)	["\\max","a","A","∈","_","Q","*","s","a","2","()","*"]	\max_{a \in A}Q(s, a)	\max_{a ∈ A} * Q * (s, a)	max sub a is in A Q times the open interval from s to a
+\min_x f(x)	["\\min","x","_","x","1","\\:f","*"]	\min_{x}f\left(x\right)	\min_x * f(x)	min sub x f of x
+\hat{\theta} = \arg\max_\theta L(\theta)	["θ","1","\\:hat","argmax","θ","_","L","*","θ","*","="]	\hat{\theta} = \mathrm{argmax}_{\theta}L\theta	hat(θ) = argmax_θ * L * θ	theta hat equals argmax sub theta L theta
+\sup_x f(x)	["sup","x","_","x","1","\\:f","*"]	\mathrm{sup}_{x}f\left(x\right)	sup_x * f(x)	sup sub x f of x

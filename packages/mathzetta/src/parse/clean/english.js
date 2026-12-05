@@ -132,6 +132,8 @@ export function englishRewrites(text) {
     t = t.replace(new RegExp(String.raw`(?<![\w.])half\s+of\s+(${OPERAND})`, 'gi'), '($1)/2');
     t = t.replace(new RegExp(String.raw`(?<![\w.])twice\s+(${OPERAND})`, 'gi'), '2*($1)');
     t = t.replace(new RegExp(String.raw`(\d+(?:\.\d+)?)\s+percent(?![\w.])`, 'gi'), '$1%');
+    // 0.67 to 0.71, 3 to 5: a range between two numbers (x to the n is a power, above; a to b stays three letters)
+    t = t.replace(/(?<![\w.])(\d+(?:\.\d+)?%?)\s+to\s+(?=-?\.?\d)/gi, '$1‥');
     // between two operands only, so a name like `times` or `plus` alone stays a name
     const between = (words) => new RegExp(String.raw`(?<=[\w.′)\]}]\s+)${W(words)}(?=\s+[\w.(\[{-])`, 'gi');
     for (const [words, symbol] of [['divided by', '/'], ['over', '/'], ['multiplied by', '*'], ['times', '*'], ['plus', '+'], ['minus', '-'], ['modulo', 'mod']]) {

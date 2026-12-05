@@ -45,8 +45,8 @@
  * every rule except these.
  */
 
-import { isMinusOneTimes, derivativeOrder, customName, GREEK, isUnchanged, matrixRows } from '../common.js';
-import { operator, isCustomFunction, precedenceOf } from '../operators.js';
+import { isMinusOneTimes, derivativeOrder, customName, GREEK, isUnchanged, matrixRows, writtenBrackets, BLANK, OPERATOR_NAMES } from '../common.js';
+import { operator, isCustomFunction, precedenceOf, NOTATION } from '../operators.js';
 import { firstVariable } from '../tree.js';
 
 /** A factor that is a vector by its look: \vec{v} or \hat{u}. */
@@ -86,6 +86,17 @@ export const WORDS = {
     endQuantity: 'end quantity', endFraction: 'end fraction', endRoot: 'end root', endExponent: 'end exponent',
     endSub: 'end sub', endAbsoluteValue: 'end absolute value', endFloor: 'end floor', endCeiling: 'end ceiling',
     endLimit: 'end limit', endSum: 'end sum', endMatrix: 'end matrix', endProduct: 'end product', endDerivative: 'end derivative',
+    norm: 'the norm of', endNorm: 'end norm',
+    // notation (operators.js NOTATION), keyed by its symbol
+    '‥': 'to', '∖': 'set minus', '⊆': 'is a subset of or equal to', '⊂': 'is a subset of', '⊇': 'is a superset of or equal to',
+    '⊃': 'is a superset of', '⊊': 'is a proper subset of', '⊈': 'is not a subset of or equal to', '⊄': 'is not a subset of',
+    '∋': 'contains', '∼': 'tilde', '∝': 'is proportional to', '≅': 'is congruent to', '⊥': 'is perpendicular to',
+    '∥': 'is parallel to', '≪': 'is much less than', '≫': 'is much greater than', '↦': 'maps to', '←': 'gets',
+    '∣': 'given', '⊗': 'tensor', '⊙': 'circled dot', '∘': 'composed with',
+    // the signs that stand where a letter does, and letters in another alphabet (\mathcal{L}: "script L")
+    '∂': 'partial', '∇': 'del', '∀': 'for all', '∃': 'there exists', 'ℓ': 'ell', '⊤': 'T', '⋃': 'the union', '⋂': 'the intersection', '△': 'triangle',
+    divides: 'divides',   // a ∣ b outside any bracket (inside one, P(A ∣ B), it is "given")
+    mathcal: 'script', mathscr: 'script', mathfrak: 'fraktur', mathbb: 'double-struck',
     // "one half", "two thirds": numerators 1–9 and denominators 2–10 (ordinals[d] names 1/d)
     half: 'half', halves: 'halves', ordinals: ['', '', 'half', 'third', 'quarter', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'],
     numerators: ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'],
@@ -178,7 +189,10 @@ const COMPARISONS = {
     '≤': 'lessOrEqual', '≥': 'greaterOrEqual', '≈': 'approx', '≡': 'congruent', '→': 'tendsTo',
     '∈': 'isIn', '∉': 'isNotIn', '∪': 'union', '∩': 'intersect', '±': 'plusOrMinus',
     '&': 'and', '|': 'or', '\\xor': 'xor', '\\nand': 'nand', '\\nor': 'nor', '\\implies': 'implies', '\\iff': 'iff',
+    ...Object.fromEntries(Object.keys(NOTATION).map((symbol) => [symbol, symbol])),
 };
+/** Alphabets that change nothing a listener needs: \mathbf{x} is "x". */
+const UNSPOKEN = ['mathbf', 'boldsymbol', 'bm', 'mathsf', 'mathtt'];
 
 const SETS = { 'ℝ': 'reals', 'ℤ': 'integers', 'ℕ': 'naturals', 'ℚ': 'rationals', 'ℂ': 'complexes' };
 
@@ -221,6 +235,9 @@ class Speaker {
         if (v === '\\-') return w.minus;
         if (v === '°') return w.degrees;
         if (v === '⋯') return w.andSoOn;
+        if (v === BLANK) return '';
+        if (OPERATOR_NAMES[v]) return OPERATOR_NAMES[v];
+        if (v.length === 1 && '∂∇∀∃ℓ⊤⋃⋂△'.includes(v)) return w[v];
         if (SETS[v]) return w[SETS[v]];
         if (GREEK_NAMES[v]) return GREEK_NAMES[v].toLowerCase();
         if (/^Δ.+$/.test(v)) return `${w.delta} ${this.symbol(v.slice(1))}`;
@@ -289,13 +306,20 @@ class Speaker {
         // max(1, 2 + 3) is not max(1, 2) + 3: alone, the ear needs the last argument's end
         const list = () => args.flatMap((x, i) => (i ? [me(w.comma), ...this.listed(x)] : this.listed(x)));
 
+        if (op === '∣' && !this.inBrackets) return [...this.speak(a), me(w.divides), ...this.speak(b)];
         if (COMPARISONS[op]) return [...this.speak(a), me(w[COMPARISONS[op]]), ...this.speak(b)];
         if (isCustomFunction(op)) {
             // \vec{u} is "vector u" and \hat{u} "u hat" (a letter; anything longer keeps "vec of …")
             if (args.length === 1 && a.type === 'symbol' && customName(op) === 'vec') return [me(w.vector), ...this.speak(a)];
             if (args.length === 1 && a.type === 'symbol' && customName(op) === 'hat') return [...this.speak(a), me(w.hat)];
+            // \mathcal{L} is "script L", \mathbb{E} "double-struck E"; \mathbf{x} is "x"
+            if (args.length === 1 && UNSPOKEN.includes(customName(op))) return this.speak(a);
+            if (args.length === 1 && a.type !== 'op' && ['mathcal', 'mathscr', 'mathfrak', 'mathbb'].includes(customName(op))) return [me(w[customName(op)]), ...this.speak(a)];
             const name = this.symbol(customName(op));
-            return args.length ? [me(`${name} ${w.of}`), ...this.arguments(args)] : [me(name)];
+            this.inBrackets = (this.inBrackets ?? 0) + 1;
+            const spoken = args.length ? [me(`${name} ${w.of}`), ...this.arguments(args)] : [me(name)];
+            this.inBrackets--;
+            return spoken;
         }
         if (this.names[op] && !['log', 'round', 'fixed', 'atan2', 'random', 'expm1'].includes(op)) {
             return [me(`${this.names[op]} ${w.of}`), ...this.arguments(args)];
@@ -315,6 +339,8 @@ class Speaker {
             case '^':
                 return this.power(node);
             case '_':   // x_{1^2} is not (x_1)^2
+                // x_{i, j}: several subscripts, "x sub i, j"
+                if (b.type === 'op' && b.op === '{}') return [...this.speak(a), me(w.sub), ...b.args.flatMap((x, i) => (i ? [me(w.comma), ...this.speak(x)] : this.speak(x)))];
                 return [...this.speak(a), me(w.sub), ...(this.audio ? this.grouped(b, 'endSub', b.type === 'op') : this.speak(b))];
             case 'neg':
                 return this.isCompound(a) || a.type === 'op' && a.op === 'neg'
@@ -335,6 +361,8 @@ class Speaker {
             }
             case 'abs':
                 return [me(w.absoluteValue), ...this.contents(a, 'endAbsoluteValue')];
+            case 'norm':
+                return [me(w.norm), ...this.contents(a, 'endNorm')];
             case 'floor':
                 return [me(w.floor), ...this.contents(a, 'endFloor')];
             case 'ceil':
@@ -458,6 +486,14 @@ class Speaker {
         const w = this.w;
         if (isMinusOneTimes(node)) return this.speak({ ...node, op: 'neg', args: [b] });   // -1·(a + b): negative the quantity a plus b
         if (b.type === 'symbol' && b.value === '°') return [...this.speak(a), this.seg(node, w.degrees)];
+        // a name written against a bracket, P(c_i), E[X], d(g, x_i): "P of c sub i"
+        if (writtenBrackets(node)) {
+            const head = this.quantity(a);
+            this.inBrackets = (this.inBrackets ?? 0) + 1;
+            const inside = b.type === 'op' && b.op === node.written ? this.arguments(b.args) : this.argument(b);
+            this.inBrackets--;
+            return [...head, this.seg(node, w.of), ...inside];
+        }
         // (a/b)·c is not a/(bc): alone, a fraction before another factor is fenced ("one half x" needs nothing)
         const wordFraction = (n) => n.args.every((x) => x.type === 'number' && /^\d$|^10$/.test(x.value));
         const left = this.audio && a.type === 'op' && a.op === '/' && !wordFraction(a)

@@ -11,7 +11,7 @@
  */
 
 import { needsParens, isCustomFunction, operator } from '../operators.js';
-import { bracketOp, isMinusOneTimes, isVariable, smallWhole, customName, substringTest, isStartsWith, startsWithArgs, expandChain, guardLength, MATRICES, matrixRows, percentDecimal, conditionNeedsBrackets , repeatingDecimal, inverseReciprocal, evaluationDifference, setCondition, isListValued, mixedEquality } from '../common.js';
+import { notationOnly, bracketOp, isMinusOneTimes, isVariable, smallWhole, customName, substringTest, isStartsWith, startsWithArgs, expandChain, guardLength, MATRICES, matrixRows, percentDecimal, conditionNeedsBrackets , repeatingDecimal, inverseReciprocal, evaluationDifference, setCondition, isListValued, mixedEquality } from '../common.js';
 import { firstVariable } from '../tree.js';
 import { JS_HELPERS, PY_HELPERS, NP_HELPERS } from '../js-helpers.js';
 
@@ -370,6 +370,7 @@ export function toCode(node, language = 'javascript') {
     const written = new Map();
     const render = (n) => {
         let text = written.get(n);
+        if (text === undefined && notationOnly(n)) throw new Error(`No ${lang.title} for ${notationOnly(n)}`);
         if (text === undefined && n.type === 'op' && n.op === 'setbuilder') throw new Error(`No ${lang.title} for a set described by a condition (only a test of membership in one)`);
         const test = text === undefined ? setCondition(n) : null;   // y ∈ {x | P}: P with y for x
         if (test) written.set(n, text = `(${render(test)})`);

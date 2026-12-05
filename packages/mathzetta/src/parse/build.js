@@ -19,7 +19,9 @@
  */
 
 import { operator, isCustomFunction, VARIADIC } from '../operators.js';
-import { PARSE_PRECEDENCE, WRITTEN_TIMES } from './vocabulary.js';
+import { PARSE_PRECEDENCE, WRITTEN_TIMES, WRITTEN_POWERS } from './vocabulary.js';
+import { isName, bracketOp } from '../common.js';
+import { needsParens, precedenceOf } from '../operators.js';
 import { EMPTY_LIST } from './parser.js';
 import { leaf, op, num, sym, firstVariable } from '../tree.js';
 
@@ -30,6 +32,7 @@ const RENAMES = {
     'pow': '^', 'sqrtpow': 'root', '\\binom': 'comb', '\\comb': 'comb', '\\perm': 'perm',
     'frac': '/', '==': '=', '!==': '≠=',
     ...Object.fromEntries(Object.keys(WRITTEN_TIMES).map((t) => [t, '*'])),   // · and ×: a * that remembers how it was written
+    ...Object.fromEntries(Object.keys(WRITTEN_POWERS).map((t) => [t, '^'])),  // E[X]^2: a ^ that remembers its base's bracket
 };
 
 /**
@@ -39,7 +42,7 @@ const RENAMES = {
  */
 const SINGLE_ARGUMENT = new Set(['round', 'fixed', 'der']);
 
-const isFunction = (token) => isCustomFunction(token) || PARSE_PRECEDENCE[token] === 100;
+const isFunction = (token) => isCustomFunction(token) || (PARSE_PRECEDENCE[token] === 100 && token !== '_' && token !== 'norm');   // x_{i,j} is no call, ‖(3, 4)‖ takes the pair whole
 
 /**
  * @param {string[]} raw raw postfix from toRawPostfix()
@@ -97,7 +100,12 @@ export function buildTree(raw) {
             args = stack.splice(stack.length - count, count).map((e) => node(e, token));
         }
         const built = normalize(name, args);
-        if (WRITTEN_TIMES[token] && built.op === '*') built.written = WRITTEN_TIMES[token];
+        const how = WRITTEN_TIMES[token];
+        // · and × always; a bracket, P(c_i) or E[X], only after a name (2(x) and (a + b)(c) are plain products)
+        if (how && built.op === '*' && (how.length !== 2 || writtenAgainstName(args))) built.written = how;
+        // E[X]^2: the bracket on the base, where it would otherwise be lost (a sum keeps its own)
+        if (WRITTEN_POWERS[token] && built.op === '^' && bracketOp(args[0]) !== null && !needsParens('^', bracketOp(args[0]), 'left')) built.written = WRITTEN_POWERS[token];
+        if (WRITTEN_POWERS[token] && built.op === '^' && args[0].type !== 'op') built.written = WRITTEN_POWERS[token];
         stack.push(built);
     });
 
@@ -111,6 +119,23 @@ export function buildTree(raw) {
         return top.list.reduce((all, n) => op('&', [all, n]));
     }
     return node(stack[0], 'end');
+}
+
+/** The last factor of a product as written: P in 2P(c_i). */
+const lastFactor = (n) => (n.type === 'op' && n.op === '*' && !n.written ? lastFactor(n.args[1]) : n);
+
+/**
+ * Is this product a name against a bracket whose brackets would otherwise be lost: P(c_i), L(γ), w_i(g), E[X],
+ * d(g, x_i), P(A ∣ B), P(X ≥ t), T(n/2)? Not x(x + 1) or a[b - c] (a sum in the bracket: a product, bracketed
+ * anyway), nor x(x) and e(x) (products, by the rules in docs/how-it-works.md).
+ */
+function writtenAgainstName([left, right]) {
+    const name = lastFactor(left);
+    if (!isName(name)) return false;
+    const inside = precedenceOf(bracketOp(right));
+    if (needsParens('*', bracketOp(right), 'right') && inside >= 45 && inside <= 50) return false;
+    if (name.type === 'symbol' && (name.value === 'e' || (right.type === 'symbol' && right.value === name.value))) return false;
+    return true;
 }
 
 /** Resolve one operator application to its standard form. */

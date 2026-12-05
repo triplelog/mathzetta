@@ -2,7 +2,7 @@
  * Helpers shared by the renderers.
  */
 
-import { needsParens, operator } from './operators.js';
+import { needsParens, operator, NOTATION } from './operators.js';
 import { isNumber } from './parse/vocabulary.js';
 
 export const GREEK = {
@@ -281,6 +281,43 @@ export function startsWithSign(node) {
 /** Single letters and Greek letters: the things integrals and limits range over. */
 export const isVariable = (node) =>
     node.type === 'symbol' && node.value.length === 1 && /[a-zA-Zʹ-Ͽ]/.test(node.value);
+
+/** Letters with a mark or in another alphabet: \hat{p}, \vec{v}, \mathcal{L}, \mathbf{x} (custom functions of one name). */
+export const LETTER_STYLES = ['mathcal', 'mathscr', 'mathfrak', 'mathbb', 'mathbf', 'boldsymbol', 'bm', 'mathsf', 'mathtt'];
+const DECORATED = new Set([...LETTER_STYLES, 'hat', 'widehat', 'tilde', 'widetilde', 'bar', 'overline', 'vec', 'dot', 'ddot']);
+
+/**
+ * Is this node a name — what a bracket written against it could be an argument of? A letter or word, one with a
+ * subscript (w_i, x_{i,j}), or one with a mark or in another alphabet (\hat{p}_s, \mathcal{L}). Not a number.
+ */
+export function isName(node) {
+    if (node.type === 'symbol') return !/^[-\d.∞°⋯\\]/.test(node.value) && !node.value.endsWith('%');
+    if (node.type !== 'op') return false;
+    if (node.op === '_') return isName(node.args[0]);
+    if (node.op === '^') return isName(node.args[0]) && node.args[0].type === 'op';   // \hat{p}_s^{\text{blue}}, not x^2
+    return node.op.startsWith('\\:') && DECORATED.has(node.op.slice(2)) && node.args.length === 1;
+}
+
+/**
+ * What a code output calls an operator that is only notation, when it refuses it ("No SQL for ⊆ (it is notation, with no value)"): the
+ * NOTATION operators and a norm. null for everything else.
+ */
+export function notationOnly(node) {
+    if (node.type !== 'op') return null;
+    return node.op === 'norm' ? 'a norm' : NOTATION[node.op] ? `${node.op} (it is notation, with no value)` : null;
+}
+
+/** The brackets a product was written with, P(c_i) or E[X] (node.written, see parse/vocabulary.js): ['(', ')'], or null. */
+export function writtenBrackets(node) {
+    return node.type === 'op' && node.op === '*' && (node.written === '()' || node.written === '[]') ? [...node.written] : null;
+}
+
+/** \max and \min as names: the max of \max_{a ∈ A} Q, with what it ranges over as its subscript. */
+export const OPERATOR_NAMES = { '\\max': 'max', '\\min': 'min' };
+Object.setPrototypeOf(OPERATOR_NAMES, null);   // looked up by what an expression holds: `constructor` finds nothing
+
+/** The symbol that stands for a missing side of a relation: ≤ 4 is `\blank 4 ≤`. Drawn as nothing. */
+export const BLANK = '\\blank';
 
 /** Small non-negative whole number literal, as a number, else NaN. */
 export function smallWhole(node, limit) {

@@ -4,8 +4,8 @@
  * Meant for people to read, not for any program to parse.
  */
 
-import { needsParens, isCustomFunction } from '../operators.js';
-import { GREEK, bracketOp, unaryNeedsBrackets, isMinusOneTimes, isVariable, firstLeaf, customName, derivativeOrder, guardLength, MATRICES, matrixRows, conditionNeedsBrackets } from '../common.js';
+import { needsParens, isCustomFunction, NOTATION } from '../operators.js';
+import { GREEK, bracketOp, unaryNeedsBrackets, isMinusOneTimes, isVariable, firstLeaf, customName, derivativeOrder, guardLength, MATRICES, matrixRows, conditionNeedsBrackets, writtenBrackets, BLANK, isName } from '../common.js';
 import { firstVariable } from '../tree.js';
 
 export function toPlainText(node) {
@@ -18,10 +18,12 @@ function leaf(node) {
     if (node.type !== 'symbol') return v;
     if (GREEK[v]) return GREEK[v];
     if (v === '\\+' || v === '\\-') return v[1];
+    if (v === BLANK) return '';
     return v;
 }
 
 const INFIX = {
+    ...Object.fromEntries(Object.keys(NOTATION).map((symbol) => [symbol, symbol])),   // ⊆ ∖ ∼ ↦ ‥ …: the symbol itself
     '+': '+', '-': '-', '*': '*', '/': '/', '^': '^', mod: 'mod', '±': '±',
     '=': '=', '===': '===', '≠': '≠', '≠=': '≠', '<': '<', '>': '>', '≤': '≤', '≥': '≥',
     '∈': '∈', '∉': '∉', '→': '→', '≈': '≈', '∪': '∪', '∩': '∩', '≡': '≡',
@@ -43,11 +45,18 @@ function operation(node, render) {
     if (op === '-' && isMinusOneTimes(b)) return operation({ ...node, op: '+', args: [a, b.args[1]] }, render);
     if (op === '^') {
         const base = side(a, 'left');
+        // E[X]^2, P(A)^2: the bracket the power was written on
+        if (node.written === '()' || node.written === '[]') return `${node.written[0]}${render(a)}${node.written[1]}^${side(b, 'right')}`;
         return `${base.startsWith('-') ? `(${base})` : base}^${side(b, 'right')}`;
     }
+    // a name written against a bracket keeps it: P(c_i), E[X], d(g, x_i)
+    const brackets = writtenBrackets(node);
+    if (brackets) return side(a, 'left') + (bracketOp(b) === null && b.type === 'op' ? render(b) : brackets[0] + render(b) + brackets[1]);
+    // E[X]^2: the name against its bracketed power, as it reads back
+    if (op === '*' && !node.written && b.type === 'op' && b.op === '^' && (b.written === '()' || b.written === '[]') && isName(a)) return side(a, 'left') + render(b);
     // a product typed with · or × keeps it, so the text reads back the same way (parseSteps' written)
     if (op === '*' && node.written) return `${side(a, 'left')} ${node.written === 'cross' ? '×' : '·'} ${side(b, 'right')}`;
-    if (INFIX[op]) return `${side(a, 'left')} ${INFIX[op]} ${side(b, 'right')}`;
+    if (INFIX[op]) return `${side(a, 'left')} ${INFIX[op]} ${side(b, 'right')}`.trim();   // (trimmed: ≤ 4 has no left side)
     if (MATRICES[op]) return `${op}(${matrixRows(node).map((r) => `[${r.map(render).join(', ')}]`).join(', ')})`;
     if (GROUPS[op]) return GROUPS[op][0] + list() + GROUPS[op][1];
     if (isCustomFunction(op)) return `${customName(op)}(${list()})`;
@@ -64,6 +73,7 @@ function operation(node, render) {
             return index ? `${index}(${render(b)})` : `root(${render(a)}, ${render(b)})`;
         }
         case 'abs': return `|${render(a)}|`;
+        case 'norm': return `‖${render(a)}‖`;
         case 'floor': return `⌊${render(a)}⌋`;
         case 'ceil': return `⌈${render(a)}⌉`;
         case 'log': return `log_${a.type === 'op' ? `(${render(a)})` : render(a)}(${render(b)})`;
@@ -71,7 +81,10 @@ function operation(node, render) {
         case 'logloglog': return `ln(ln(ln(${render(a)})))`;
         case 'perm': return `perm(${render(a)}, ${render(b)})`;   // nPk and C(n, k) would read back as products
         case 'comb': return `comb(${render(a)}, ${render(b)})`;
-        case '_': return `${render(a)}_${render(b)}`;
+        case '_':   // x_{i, j}: several subscripts are a list in braces; q_{(1)} keeps its brackets
+            if (b.type === 'op' && b.op === '{}') return `${render(a)}_{${b.args.map(render).join(', ')}}`;
+            // a compound subscript in braces, or x_{t + 1} would read back as x_t + 1
+            return `${render(a)}_${b.type === 'op' && !isCustomFunction(b.op) ? `{${render(b)}}` : render(b)}`;
         case '?:': return `${conditionNeedsBrackets(a) ? `(${render(a)})` : render(a)} ? ${render(b)} : ${render(args[2])}`;   // (y = x > 0) ? …: see conditionNeedsBrackets
         // each term bracketed as + and * would bracket it: prod(a + b, c) is (a + b) * c
         case 'sum': return args.map((x, i) => (needsParens('+', bracketOp(x), i ? 'right' : 'left') ? `(${render(x)})` : render(x))).join(' + ');

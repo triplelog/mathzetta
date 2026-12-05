@@ -64,7 +64,7 @@ const WORD_LIST = `
 const CALL_WORDS = ['simplify', 'expand', 'factor', 'cancel', 'diff', 'integrate', 'solve', 'approx', 'limit'];
 const WHOLE = new Set([...NAMES, ...WORD_LIST, ...CALL_WORDS, 'true', 'false', 'null', 'undefined', 'unchanged', 'deg', 'mod', 'pmod', 'NaN', 'Infinity']);
 
-const LETTER = /^[a-zA-ZͰ-Ͽ]$/;
+const LETTER = /^[a-zA-ZͰ-Ͽ∂∇∀∃ℓ⊤⋃⋂△]$/;
 export const isLetters = (text) => text.length > 0 && [...text].every((c) => LETTER.test(c));
 
 /** Single letters that name functions when written f(x): f, g, h, u, v. */

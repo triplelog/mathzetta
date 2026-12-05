@@ -10,6 +10,13 @@ Inline Math is not a LaTeX engine. It covers what a Calculus course writes:
 - absolute value, floor and ceiling, sets and intervals;
 - piecewise functions, `\boxed`, `\cancel`, `\vec`, `\hat`, `\overline`.
 
+And the notation around it in a paper or a blog post (MathZetta's test/cases/notation.tsv):
+- sets: `\setminus`, `\subseteq` and its family, `\{c_i\}`, `\mid` as "given", `\mathcal{P}(A)`;
+- norms `\|x\|`, ranges `0.67\text{–}0.71`, `\sim`, `\propto`, `\ll`, `\mapsto`, `\leftarrow`, `\otimes`, `\odot`;
+- a name against a bracket as it was written: `P(c_i)`, `E[X]^2`, `w_i(g)`, `\hat{p}_s(g)`;
+- `\mathcal{L}`, `\mathbb{E}`, `\mathfrak{g}` (Unicode's letters, in a math font), `\boldsymbol{\beta}`;
+- `x_{i,j}`, `q_{(1)}`, `\max_{a \in A}`, `\arg\max_\theta`, `∂`, `∇`, and a relation with a side missing (`\le 4`).
+
 It needs nothing besides MathZetta: no KaTeX, no fonts (Latin Modern is
 optional), and no build step.
 
@@ -309,8 +316,11 @@ playground: any input, any operation, detail level, and a live rule editor).
 
 ## What still needs doing
 
-**Notation MathZetta doesn't read yet** (Inline Math can only draw what parses):
-- **Partial derivatives:** `\partial f / \partial x` becomes products.
+**Notation MathZetta doesn't read yet** (Inline Math can only draw what parses; MathZetta's docs/how-it-works.md,
+"Known gaps", has the list):
+- **A command MathZetta doesn't know** is drawn as typed, in a plain face (`.mv-unknown`), so it shows.
+- **Partial derivatives:** `\partial f / \partial x` draws right, as products of the letter ∂.
+- **Inner products, `f : A \to B`, big ⋃ and ⋂ with limits above and below.**
 - **Accents:** `\dot x` becomes a product.
 
 **Inline Math features worth adding next:**

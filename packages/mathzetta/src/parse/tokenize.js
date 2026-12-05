@@ -25,7 +25,7 @@
  *     gets an explicit `*`.
  */
 
-import { isOperatorWord, isNumber, OPENERS } from './vocabulary.js';
+import { isOperatorWord, isNumber, OPENERS, SET_OPEN } from './vocabulary.js';
 import { CUSTOM_PREFIX } from '../operators.js';
 import { isFunctionName, FUNCTION_LETTERS, readWord, endsWithFunction } from './words.js';
 import { isPlaceholder } from './clean/strings.js';
@@ -33,8 +33,8 @@ import { isPlaceholder } from './clean/strings.js';
 const BRACKETS = '(){}[]';
 /** Marks a protected name: `§0§`. */
 export const PROTECTED = '§';
-const LETTER = /[A-Za-zͰ-Ͽ′]/;
-const isLetterRun = (word) => /^[A-Za-zͰ-Ͽ][A-Za-zͰ-Ͽ′]*$/.test(word);
+const LETTER = /[A-Za-zͰ-Ͽ′∂∇∀∃ℓ⊤⋃⋂△]/;   // with the signs that stand where a letter does: ∂f, ∇f, ∀x, ∃x, ℓ, A^⊤
+const isLetterRun = (word) => /^[A-Za-zͰ-Ͽ∂∇∀∃ℓ⊤⋃⋂△][A-Za-zͰ-Ͽ′∂∇∀∃ℓ⊤⋃⋂△]*$/.test(word);
 
 /**
  * @param {string} input cleaned expression text
@@ -66,6 +66,11 @@ export function tokenize(input, mode = 'plain') {
             continue;
         }
 
+        if (char === SET_OPEN) {   // \{c_i\}: the braces that follow hold a set, even of one thing
+            flush(char);
+            tokens.push(char);
+            continue;
+        }
         // A differential, marked ⅆ by the cleaner: ⅆx is the one name dx (as Δx is Δx)
         if (char === 'ⅆ' && /[A-Za-z\u0370-\u03FF]/.test(input[i + 1] ?? '')) {
             if (word) flush(char);

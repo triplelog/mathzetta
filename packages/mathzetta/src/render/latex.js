@@ -2,9 +2,9 @@
  * Tree → LaTeX (KaTeX-compatible).
  */
 
-import { GREEK, needsBrackets, unaryNeedsBrackets, isMinusOneTimes, isImplicitProduct, isVariable, firstLeaf, customName, bracketOp, derivativeOrder, bracketedSides, piecewise, MATRICES, matrixRows, repeatingParts } from '../common.js';
+import { writtenBrackets, BLANK, OPERATOR_NAMES, LETTER_STYLES, GREEK, needsBrackets, unaryNeedsBrackets, isMinusOneTimes, isImplicitProduct, isVariable, firstLeaf, customName, bracketOp, derivativeOrder, bracketedSides, piecewise, MATRICES, matrixRows, repeatingParts } from '../common.js';
 import { firstVariable } from '../tree.js';
-import { isCustomFunction, precedenceOf } from '../operators.js';
+import { isCustomFunction, precedenceOf, NOTATION } from '../operators.js';
 
 /**
  * @param {object} node expression tree
@@ -59,6 +59,9 @@ function leaf(node) {
     if (v === '°') return '^{\\circ}';
     if (/^d[A-Za-z\u03B1-\u03C9]$/.test(v)) return `\\mathrm{d}${leaf({ type: 'symbol', value: v[1] })}`;   // a differential: \mathrm{d}x, \mathrm{d}\theta
     if (v === '⋯') return '\\cdots';
+    if (v === BLANK) return '{}';                       // the missing side of ≤ 4
+    if (OPERATOR_NAMES[v]) return v;                    // \max_{a \in A}
+    if (SIGNS[v]) return SIGNS[v];
     if (BLACKBOARD[v]) return `\\mathbb{${BLACKBOARD[v]}}`;
     return name(v);
 }
@@ -85,7 +88,12 @@ function name(v) {
     return v.replace(/′/g, "'").replace('⁻¹', '^{-1}').replace(/%/g, '\\%');   // % starts a comment in LaTeX
 }
 
+/** The signs that stand where a letter does. */
+const SIGNS = { '∂': '\\partial ', '∇': '\\nabla ', '∀': '\\forall ', '∃': '\\exists ', 'ℓ': '\\ell ', '⊤': '\\top ', '⋃': '\\bigcup ', '⋂': '\\bigcap ', '△': '\\triangle ' };
+/** Marks and alphabets written as a command around one argument: \hat{p}, \mathcal{L}. */
+const WRAPPERS = new Set([...LETTER_STYLES, 'hat', 'widehat', 'tilde', 'widetilde', 'bar', 'overline', 'underline', 'vec', 'dot', 'ddot', 'boxed', 'cancel']);
 const COMPARISONS = {
+    ...Object.fromEntries(Object.entries(NOTATION).map(([symbol, [, command]]) => [symbol, command ? '\\' + command : '\\text{–}'])),   // ⊆ ∖ ∼ ↦ …
     '=': '=', '===': '=', '≠': '\\neq', '≠=': '\\neq', '<': '<', '>': '>', '≤': '\\leq', '≥': '\\geq',
     '∈': '\\in', '∉': '\\notin', '±': '\\pm', '≈': '\\approx', '∪': '\\cup', '∩': '\\cap', '≡': '\\equiv',
     '&': '\\land', '|': '\\lor', '\\xor': '\\oplus', '\\nand': '\\barwedge', '\\nor': '\\downarrow',
@@ -113,12 +121,14 @@ function operation(node, render) {
     const side = (child, s) => (needsBrackets(node, child, s) && child.op !== '/' ? paren(render(child)) : render(child));
     const list = () => args.map(render).join(', ');
 
-    if (COMPARISONS[op]) return `${side(a, 'left')} ${COMPARISONS[op]} ${side(b, 'right')}`;
+    if (op === '‥') return `${side(a, 'left')}\\text{–}${side(b, 'right')}`;
+    if (COMPARISONS[op]) return `${side(a, 'left')} ${COMPARISONS[op]} ${side(b, 'right')}`.trim();
     if (NAMED[op]) return `${NAMED[op]}${paren(list())}`;
     if (MATRICES[op]) return `\\begin{${op}}${matrixRows(node).map((r) => r.map(render).join(' & ')).join(' \\\\ ')}\\end{${op}}`;
     if (GROUPS[op]) return GROUPS[op][0] + list() + GROUPS[op][1];
     if (isCustomFunction(op)) {
         const fn = customName(op);
+        if (args.length === 1 && WRAPPERS.has(fn)) return `\\${fn}{${render(a)}}`;
         return (/^.(′*|⁻¹)$/.test(fn) ? name(fn) : `\\operatorname{${texEscape(fn)}}`) + paren(list());
     }
 
@@ -135,6 +145,9 @@ function operation(node, render) {
         case '*': {
             if (isMinusOneTimes(node)) return operation({ ...node, op: 'neg', args: [b] }, render);
             const l = side(a, 'left');
+            // a name written against a bracket, P(c_i), E[X]: the bracket as written
+            const brackets = writtenBrackets(node);
+            if (brackets) return l + (bracketOp(b) === null && b.type === 'op' ? render(b) : `\\left${brackets[0]}${render(b)}\\right${brackets[1]}`);
             const r = side(b, 'right');
             if (node.written) return `${l} ${node.written === 'cross' ? '\\times' : '\\cdot'} ${r}`;   // as typed: · or ×
             if (!isImplicitProduct(a, b, bracketedSides(node))) return `${l} \\cdot ${r}`;
@@ -152,12 +165,13 @@ function operation(node, render) {
             const base = render(a);
             const exponent = render(b);
             const bracketBase = needsBrackets(node, a, 'left') || base.startsWith('-');
-            return `${bracketBase ? paren(base) : base}^${exponent.length > 1 ? `{${exponent}}` : exponent}`;
+            if (node.written === '[]') return `\\left[${base}\\right]^${exponent.length > 1 ? `{${exponent}}` : exponent}`;   // E[X]^2, as written
+            return `${bracketBase || node.written === '()' ? paren(base) : base}^${exponent.length > 1 ? `{${exponent}}` : exponent}`;
         }
         case 'mod':
             return `${side(a, 'left')} \\bmod ${side(b, 'right')}`;
-        case '_':
-            return `${render(a)}_{${render(b)}}`;
+        case '_':   // x_{i, j}: several subscripts are a list with no brackets
+            return `${render(a)}_{${b.type === 'op' && b.op === '{}' ? b.args.map(render).join(', ') : render(b)}}`;
         case 'neg':
             return '-' + (unaryNeedsBrackets(op, a) ? paren(render(a)) : render(a));
         case 'pmod':
@@ -177,6 +191,8 @@ function operation(node, render) {
         }
         case 'abs':
             return `\\left|${render(a)}\\right|`;
+        case 'norm':
+            return `\\left\\|${render(a)}\\right\\|`;
         case 'floor':
             return `\\lfloor ${render(a)} \\rfloor`;
         case 'ceil':
@@ -278,4 +294,4 @@ function bigOperator(symbol, args, render) {
 
 // Lookup tables are keyed by what people type: with no prototype, `constructor` or `toString`
 // finds nothing rather than Object's own (tested in test/unit/security.test.js).
-for (const table of [BLACKBOARD, COMPARISONS, NAMED, GROUPS, GREEK_NAMES, MATH_SPECIAL, TEXT_SPECIAL]) Object.setPrototypeOf(table, null);
+for (const table of [SIGNS, BLACKBOARD, COMPARISONS, NAMED, GROUPS, GREEK_NAMES, MATH_SPECIAL, TEXT_SPECIAL]) Object.setPrototypeOf(table, null);

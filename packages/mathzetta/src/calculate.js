@@ -1021,7 +1021,7 @@ const MANY = {
 };
 
 /** Operators left to the double-precision evaluator (set operations, random): membership and pmod are worked out exactly first. */
-const DELEGATED = ['∈', '∉', '∪', '∩', 'pmod', 'random', '(]', '[)'];
+const DELEGATED = ['∈', '∉', '∪', '∩', '∖', 'norm', 'pmod', 'random', '(]', '[)'];
 
 /** a ≡ b (mod n), x mod n written (mod n): exact, so 2^100 ≡ 1 (mod 3) holds (doubles lose the last digits). */
 function congruence([statement, modulus], v) {

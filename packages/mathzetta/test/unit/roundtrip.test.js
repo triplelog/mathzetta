@@ -40,7 +40,7 @@ const KNOWN = [
     [['fixed(x, y)'], ['sql', 'glsl'],
         'read back as round(x, y): with a digit count that is not a whole number, fixed takes its whole part and round does not; GLSL (no text) has to ignore a non-literal count'],
     [['\\sin\\theta', 'r\\cos\\theta', '1 + \\tan^2\\theta = \\sec^2\\theta', '\\theta = \\tan^{-1}\\left(\\frac{y}{x}\\right)',
-        '\\theta = \\arctan(y/x)', '\\alpha', 'ε^21', '\\Pi*\\gamma', '\\Delta x', '\\frac{\\Delta y}{\\Delta x}'], ['glsl'],
+        '\\theta = \\arctan(y/x)', '\\alpha', 'ε^21', '\\Pi*\\gamma', '\\Delta x', '\\frac{\\Delta y}{\\Delta x}', 'L(\\gamma)'], ['glsl'],
         'GLSL names have no Greek letters: θ is written theta, Δx delta_x — another variable when read back'],
     [['∞', 'Infinity + NaN'], ['sql'], "PostgreSQL's ∞ is the string 'Infinity'"],
     [['\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}', '\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}'], ['sql'],

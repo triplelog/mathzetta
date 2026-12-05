@@ -35,7 +35,7 @@
  *   `!` is a factorial after an operand and logical not before one.
  */
 
-import { PARSE_PRECEDENCE, RIGHT_ASSOCIATIVE, OPENERS, CLOSERS, isNumber, isOperatorWord } from './vocabulary.js';
+import { PARSE_PRECEDENCE, RIGHT_ASSOCIATIVE, OPENERS, CLOSERS, isNumber, isOperatorWord, PAREN_TIMES, SQUARE_TIMES, PAREN_POWER, SQUARE_POWER, SET_OPEN, NORM_BAR, BLANK } from './vocabulary.js';
 import { isCustomFunction, CUSTOM_PREFIX, operator } from '../operators.js';
 import { tokenize } from './tokenize.js';
 import { FUNCTION_LETTERS } from './words.js';
@@ -70,6 +70,13 @@ const TWO_GROUPS = { frac: '/', '\\binom': '\\binom' };
 /** The raw tokens at the top of an expression that is true or false: comparisons, and, or, not, membership. */
 const TRUE_OR_FALSE = new Set(['<', '>', '≤', '≥', '=', '==', '===', '≠', '≠=', '!=', '!==', '&', '|', '\\not', '\\xor', '\\implies', '\\iff', '∈', '∉', 'true', 'false']);
 
+/** A product whose right side is exactly a bracket remembers which: P(c_i), E[X] (buildTree keeps it after a name). */
+const BRACKET_TIMES = { '(': PAREN_TIMES, '[': SQUARE_TIMES };
+const BRACKET_POWER = { [PAREN_TIMES]: PAREN_POWER, [SQUARE_TIMES]: SQUARE_POWER };
+
+/** Relations that may stand with one side missing, at the start or the end of the input: ≤ 4, ≈ 3.14, x ∈ . */
+const ONE_SIDED = new Set(['=', '≠', '<', '>', '≤', '≥', '≈', '≡', '∈', '∉', '∼', '∝', '≪', '≫', '⊆', '⊂', '⊇', '⊃']);
+
 /** Words the parser renames once it has finished. */
 const RENAMES = { '\\comb': 'comb', '\\perm': 'perm', 'deg': '°', 'π': 'pi', '∨': '|' };
 
@@ -87,6 +94,7 @@ class Parser {
         this.pos = 0;
         this.out = [];
         this.absDepth = 0;
+        this.normDepth = 0;
         this.frames = [];   // one per open bracket: did it hold a comma?
     }
 
@@ -104,7 +112,9 @@ class Parser {
 
     /** Parse whatever binds more tightly than `rbp`. `bare`: a function's unbracketed argument. */
     parseExpression(rbp, bare = false) {
-        this.parseOperand();
+        // ≤ 4, ≈ 3.14: a relation that opens the input has nothing on its left
+        if (this.pos === 0 && ONE_SIDED.has(this.peek()) && this.tokens.length > 1) this.emit(BLANK);
+        else this.parseOperand();
         this.absorb(rbp, bare);
     }
 
@@ -122,6 +132,7 @@ class Parser {
     /** What to do with the token at an operator position, or null to stop. */
     operatorAt(t, bare) {
         if (t === '|') return this.pipe();
+        if (t === NORM_BAR) return this.pipe(NORM_BAR);
         if (t === ',') {
             return {
                 lbp: 5,
@@ -141,7 +152,7 @@ class Parser {
         if (t === 'pmod') return { lbp: PARSE_PRECEDENCE.pmod, run: () => { this.next(); this.parseScript(); this.emit('pmod'); } };
         if (t === '?:') return { lbp: 10, run: () => { throw new Error("Unmatched ':'"); } };
         if (t === '!') return { lbp: 90, run: () => { this.next(); this.emit('!'); } };
-        if (t === '_') return { lbp: FUNCTION, run: () => { this.next(); this.parseScript(); this.emit('_'); } };
+        if (t === '_') return { lbp: FUNCTION, run: () => { this.next(); this.parseScript(true); this.emit('_'); } };
         if (INFIX_FUNCTIONS.has(t)) {
             return { lbp: FUNCTION, run: () => { this.next(); this.parseExpression(FUNCTION); this.emit(t); } };
         }
@@ -149,7 +160,16 @@ class Parser {
         if (t === '=' && prec !== undefined) return { lbp: prec, run: () => this.equals(prec) };
         if (prec !== undefined && !isFunction(t) && t !== '\\not' && !(t in TWO_GROUPS)) {
             const rbp = RIGHT_ASSOCIATIVE.has(t) ? prec - 1 : prec;
-            return { lbp: prec, run: () => { this.next(); this.parseExpression(rbp); this.emit(t); } };
+            return {
+                lbp: prec,
+                run: () => {
+                    this.next();
+                    // x ≈ , ρ = : a relation that ends the input has nothing on its right
+                    if (this.peek() === undefined && ONE_SIDED.has(t) && !this.frames.length) this.emit(BLANK);
+                    else this.parseExpression(rbp);
+                    this.emit(t);
+                },
+            };
         }
         if (this.startsOperand(t)) return this.implicit(t, bare);
         return null;
@@ -159,24 +179,50 @@ class Parser {
     implicit(t, bare) {
         // a differential ends a bare argument: du = \cos x\,dx is cos(x)·dx (only a marked one is a single token dx)
         const lbp = bare && !isFunction(t) && !DIFFERENTIAL_TOKEN.test(t) ? IMPLICIT + 1 : IMPLICIT;
-        return { lbp, run: () => { this.parseExpression(IMPLICIT); this.emit('*'); } };
+        return {
+            lbp,
+            run: () => {
+                const mark = BRACKET_TIMES[this.peek()];
+                if (!mark) {
+                    this.parseExpression(IMPLICIT);
+                    this.emit('*');
+                    return;
+                }
+                // P(c_i), E[X]: when the bracket is the whole right side, the product remembers it was written so
+                this.parseOperand();
+                if (this.peek() === '^') {   // E[X]^2 is E · X², as x(y)^2 is x · y²: the power keeps the bracket it was written on
+                    this.next();
+                    this.parseExpression(PARSE_PRECEDENCE['^'] - 1);
+                    this.emit(BRACKET_POWER[mark]);
+                    this.absorb(IMPLICIT);
+                    this.emit('*');
+                    return;
+                }
+                const at = this.pos;
+                this.absorb(IMPLICIT);
+                this.emit(this.pos === at ? mark : '*');
+            },
+        };
     }
 
     startsOperand(t) {
-        if (t === undefined || isCloser(t) || t === '|') return t === '|';
+        if (t === undefined || isCloser(t) || t === '|' || t === NORM_BAR) return t === '|' || t === NORM_BAR;
         if (t === PERCENT_MOD) return false;
         if (isOpener(t) || isFunction(t) || t in TWO_GROUPS) return true;
         return !isOperatorWord(t);
     }
 
-    /** A `|` where an operator is expected. */
-    pipe() {
-        if (this.absDepth > 0) return null;   // it closes the absolute value
+    /** A `|` where an operator is expected (or a norm's ‖: the same rules; one bar between operands is ∥). */
+    pipe(bar = '|') {
+        if ((bar === '|' ? this.absDepth : this.normDepth) > 0) return null;   // it closes the absolute value
         let remaining = 0;
-        for (let i = this.pos; i < this.tokens.length; i++) if (this.tokens[i] === '|') remaining++;
-        const double = this.peek(1) === '|';
+        for (let i = this.pos; i < this.tokens.length; i++) if (this.tokens[i] === bar) remaining++;
+        const double = bar === '|' && this.peek(1) === '|';
         if (remaining % 2 === 0 && !double && this.startsOperand(this.peek(1))) {
-            return this.implicit('|', false);   // |a||b|: a second absolute value
+            return this.implicit(bar, false);   // |a||b|: a second absolute value
+        }
+        if (bar === NORM_BAR) {
+            return { lbp: PARSE_PRECEDENCE['∥'], run: () => { this.next(); this.parseExpression(PARSE_PRECEDENCE['∥']); this.emit('∥'); } };
         }
         return {
             lbp: PARSE_PRECEDENCE['|'],
@@ -210,6 +256,7 @@ class Parser {
      */
     equals(prec) {
         this.next();
+        if (this.peek() === undefined && !this.frames.length) return this.emit(BLANK, '=');   // x = : nothing on the right
         this.parseExpression(prec);
         if (TRUE_OR_FALSE.has(this.out[this.out.length - 1]) && this.questionAhead()) {
             this.absorb(8);   // on, below ?'s binding power (9): the conditional and all it holds (read on, not
@@ -248,7 +295,9 @@ class Parser {
         if (t === undefined) throw new Error('An operator is missing an operand at the end');
         // After ∈ or ∉, {…} is a set even with one element: x ∉ {0}.
         if (isOpener(t)) return this.bracket(t, t === '{' && (prev === '∈' || prev === '∉'));
+        if (t === SET_OPEN && isOpener(after)) return this.bracket(this.next(), true);   // \{c_i\}: a set of one
         if (t === '|') return this.absolute();
+        if (t === NORM_BAR) return this.norm();
         if (t === '-' || t === '+') {
             const lone = (prev === '^' && (after === undefined || isCloser(after))) || (isOpener(prev) && isCloser(after));
             if (lone) return this.emit('\\' + t);
@@ -303,8 +352,17 @@ class Parser {
         if (isCloser(closer)) {
             this.next();
             if (comma) this.emit(opener + closer);
-            else if (alwaysGroup) this.emit('{}');
+            else if (alwaysGroup) this.emit(opener + closer);
         }
+    }
+
+    /** ‖x‖ */
+    norm() {
+        this.normDepth++;
+        this.parseExpression(0);
+        this.normDepth--;
+        if (this.peek() === NORM_BAR) this.next();
+        this.emit('norm');
     }
 
     absolute() {
@@ -315,15 +373,32 @@ class Parser {
         this.emit('abs');
     }
 
-    /** A single token or a bracketed group: exponents, subscripts, \frac's parts. */
-    parseScript() {
+    /** A single token or a bracketed group: exponents, subscripts, \frac's parts. `sub`: a subscript. */
+    parseScript(sub = false) {
         const t = this.peek();
+        // q_{(1)}: round brackets written inside a subscript's braces are part of the name (an order statistic)
+        if (sub && t === '{' && this.peek(1) === '(' && this.closes(this.pos + 1) === this.closes(this.pos) - 1) {
+            this.next();
+            this.bracket(this.next(), true);
+            this.next();
+            return;
+        }
         if (isOpener(t)) return this.parseOperand();
         if (t === '-' || t === '+') return this.parseOperand();
         if (isFunction(t)) return this.parseOperand();
         this.next();
         if (t === undefined || isCloser(t) || isOperatorWord(t)) throw new Error('Missing a sub- or superscript');
         this.emit(t);
+    }
+
+    /** Where the bracket opened at token `i` closes, or -1. */
+    closes(i) {
+        let depth = 0;
+        for (let k = i; k < this.tokens.length; k++) {
+            if (isOpener(this.tokens[k])) depth++;
+            else if (isCloser(this.tokens[k]) && --depth === 0) return k;
+        }
+        return -1;
     }
 
     /** log_b x, log_b(x), log x (base e). */
@@ -436,7 +511,8 @@ function functionsOfOneVariable(tokens) {
         }
         const [open, arg, close] = tokens.slice(i + 1, i + 4);
         const simple = oneLetter(arg) ? arg !== t : isNumber(arg);
-        if (oneLetter(t) && t !== 'e' && open === '(' && simple && close === ')') {
+        // (not a subscript: in w_i(g) the bracket follows w_i, not i)
+        if (oneLetter(t) && t !== 'e' && open === '(' && simple && close === ')' && tokens[i - 1] !== '_') {
             out.push(CUSTOM_PREFIX + t);
             continue;
         }
@@ -474,4 +550,4 @@ function splitPiece(token, mode) {
 
 // Lookup tables are keyed by what people type: with no prototype, `constructor` or `toString`
 // finds nothing rather than Object's own (tested in test/unit/security.test.js).
-for (const table of [TWO_GROUPS, RENAMES]) Object.setPrototypeOf(table, null);
+for (const table of [TWO_GROUPS, RENAMES, BRACKET_TIMES, BRACKET_POWER]) Object.setPrototypeOf(table, null);

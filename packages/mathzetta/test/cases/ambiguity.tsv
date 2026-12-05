@@ -107,3 +107,31 @@ x dx	["x","d","*","x","*"]	x * d * x
 2x 3	["2","x","*","3","*"]	2 * x * 3
 1, 2	ERROR: A list of values needs brackets around i	
 1,000	ERROR: A list of values needs brackets around i	
+# Brackets written against a name that isn't a function: still a product; the bracket is kept beside the postfix (parseSteps' written; test/unit/display.test.js)
+P(c_i)	["P","c","i","_","*"]	
+w_i(g)	["w","i","_","g","*"]	
+E[X]	["E","X","*"]	
+E[X]^2	["E","X","2","^","*"]	
+x(x)	["x","x","*"]	x * x
+# Dashes: between operands a minus; a range is \text{–}, \text{-} or the word "to" between two numbers
+5 – 3	["5","3","-"]	5 - 3
+0.67–0.71	["0.67","0.71","-"]	0.67 - 0.71
+0.67\text{–}0.71	["0.67","0.71","‥"]	0.67 ‥ 0.71
+0.67\text{-}0.71	["0.67","0.71","‥"]	0.67 ‥ 0.71
+0.67 to 0.71	["0.67","0.71","‥"]	0.67 ‥ 0.71
+\rho = 0.5 to 0.6	["ρ","0.5","0.6","‥","="]	
+x to 5	["x","t","*","o","*","5","*"]	
+# Bars: \mid outside set braces is "given"; in LaTeX so is | in the brackets of P, p, E and \Pr; a norm's \| pairs up like |
+P(A \mid B)	["P","A","B","∣","*"]	
+P(A | B) = \frac{1}{2}	["P","A","B","∣","*","1","2","/","="]	
+P(A | B)	["P","A","B","|","*"]	
+\|a\|\|b\|	["a","norm","b","norm","*"]	‖a‖ * ‖b‖
+D(P \| Q)	["D","P","Q","∥","*"]	
+# Braces: escaped braces are a set even around one thing; several subscripts are a list
+\{c_i\}	["c","i","_","1","{}"]	{c_i}
+x_{i,j}	["x","i","j","2","{}","_"]	x_{i, j}
+q_{(1)}	["q","1","1","()","_"]	q_{(1)}
+# A relation with a side missing, at the start or the end of the input
+\le 4	["\\blank","4","≤"]	≤ 4
+x \approx	["x","\\blank","≈"]	x ≈
+

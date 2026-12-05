@@ -21,6 +21,27 @@ export const VARIADIC = -1;
 
 const FUNCTION = 100;   // precedence shared by every named function
 
+/**
+ * Notation: infix operators that are only a way of writing something, with no value of their own (a relation
+ * between sets, "is distributed as", "maps to", a range of numbers). Each is [precedence, LaTeX command]. The
+ * displays (LaTeX, MathML, text, speech, Inline Math) write the symbol between its operands; the code outputs
+ * refuse it by name; evaluate() works out only ∖.
+ */
+export const NOTATION = {
+    '‥': [36, ''],             // a range, 0.67\\text{–}0.71: from one number to another
+    '∖': [33, 'setminus'],
+    '⊆': [32, 'subseteq'], '⊂': [32, 'subset'], '⊇': [32, 'supseteq'], '⊃': [32, 'supset'],
+    '⊊': [32, 'subsetneq'], '⊈': [32, 'nsubseteq'], '⊄': [32, 'not\\subset'], '∋': [32, 'ni'],
+    '∼': [30, 'sim'],          // X ∼ N(0, 1)
+    '∝': [30, 'propto'], '≅': [30, 'cong'], '⊥': [30, 'perp'],
+    '∥': [30, 'parallel'],     // also the bar of D(P ∥ Q)
+    '≪': [34, 'll'], '≫': [34, 'gg'],
+    '↦': [30, 'mapsto'],
+    '←': [30, 'leftarrow'],    // θ ← θ − η∇L
+    '∣': [6, 'mid'],           // P(A ∣ B), a ∣ b: binds loosest, just above the comma
+    '⊗': [70, 'otimes'], '⊙': [70, 'odot'], '∘': [70, 'circ'],
+};
+
 const table = {
     // ---- arithmetic -------------------------------------------------------
     '+':   { prec: 50, assoc: 'left', arity: 2, fixity: 'infix' },
@@ -57,6 +78,7 @@ const table = {
     'der':   fn(2),     // f x der         d/dx f
     'evaluated': fn(4), // F x a b evaluated   [F]_a^b: F at x = b minus F at x = a
     'setbuilder': fn(2), // x P setbuilder     {x | P}: the set of x for which P holds (x may be x ∈ S)
+    'norm': fn(1),       // x norm             ‖x‖: |x| for a number, the length of a vector
 
     // ---- named functions with any number of arguments -----------------------
     'max': fn(VARIADIC), 'min': fn(VARIADIC), 'gcd': fn(VARIADIC), 'mean': fn(VARIADIC),
@@ -104,6 +126,10 @@ const table = {
     '\\iff':     { prec: 14, assoc: 'left', arity: 2, fixity: 'infix' },    // p ⇔ q: both true or both false
     '?:':     { prec: 10, assoc: 'right', arity: 3, fixity: 'infix' }, // cond a b ?:
 };
+
+for (const [symbol, [prec]] of Object.entries(NOTATION)) {
+    table[symbol] = { prec, assoc: 'left', arity: 2, fixity: 'infix', notation: true };
+}
 
 function fn(arity) {
     return { prec: FUNCTION, assoc: 'none', arity, fixity: 'prefix' };
@@ -157,3 +183,7 @@ export function needsParens(parentOp, childOp, side) {
     if (assoc === 'right') return side === 'left';
     return false;
 }
+
+// Lookup tables are keyed by what people type: with no prototype, `constructor` or `toString`
+// finds nothing rather than Object's own (tested in test/unit/security.test.js).
+Object.setPrototypeOf(NOTATION, null);
