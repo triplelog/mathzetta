@@ -60,7 +60,7 @@ no other test expectation changed.
 
 ## @mathzetta/cas 0.3.6
 
-Not published yet. Found by reading the steps of some nine hundred worked problems (calcvidnew's `test/sound.test.mjs`).
+Published 2026-12-05. Found by reading the steps of some nine hundred worked problems (calcvidnew's `test/sound.test.mjs`).
 
 - **Implicit differentiation: `implicit(equation, { variable, dependent, for })`.** Both sides are differentiated,
   the dependent letters keeping their derivatives, and the result is solved for the one asked for:

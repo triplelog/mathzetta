@@ -4,9 +4,9 @@ Three libraries as npm workspaces, each with its own CLAUDE.md — open it befor
 
 - `packages/mathzetta` — the parser and every output (npm `mathzetta`, 1.x). The contract is its
   `docs/postfix.md`: renaming an operator or changing a postfix touches all three packages.
-- `packages/inlinemath` — drawing (npm `@mathzetta/inlinemath`, unpublished 0.x). Peer of mathzetta; MathZetta CAS
+- `packages/inlinemath` — drawing (npm `@mathzetta/inlinemath`, 0.x). Peer of mathzetta; MathZetta CAS
   is an optional peer for `@mathzetta/inlinemath/cas`.
-- `packages/cas` — rule rewriting and the CAS (npm `@mathzetta/cas/engine`, unpublished 0.x). `src/ops.js`
+- `packages/cas` — rule rewriting and the CAS (npm `@mathzetta/cas`, with the engine at `@mathzetta/cas/engine`; 0.x). `src/ops.js`
   mirrors mathzetta's operator table.
 
 ```bash
