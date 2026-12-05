@@ -12,7 +12,7 @@
 // terms collected, a fraction canceled) puts what it made where the first of them was.
 
 import { matchAll } from '../match.js';
-import { applyMatch } from '../apply.js';
+import { applyMatch, foldNumeric } from '../apply.js';
 import { parse, op, isOp, at, replaceAt } from '../expr.js';
 import { canon, keyOf, normal } from './form.js';
 import { isOperator, getOperator } from '../ops.js';
@@ -177,6 +177,45 @@ export function alignTo(node, ref, { tidy = false } = {}) {
     return args.every((a, i) => a === node.args[i]) ? node : op(node.op, args);
   }
   return node;
+}
+
+const isNumber = (n) => n.type === 'num';
+/**
+ * The numbers of a line worked out where they stand, and nothing else: 3·(4x³) is 12x³, 2x + 4 − 1 is 2x + 3, a
+ * product with 1 or a sum with 0 loses it, x¹ is x. The numbers of a product or a sum are made one, where the first of them
+ * was; like terms are left for the step after (2x + 3x stays).
+ */
+export function workNumbers(n) {
+  if (!isOp(n)) return n;
+  const args = n.args.map(workNumbers);
+  const out = foldNumeric(args.every((x, i) => x === n.args[i]) ? n : op(n.op, args));
+  if (out.op === '^' && out.args.length === 2 && isOne(out.args[1])) return out.args[0];   // x¹ is x
+  if (isProduct(out)) {
+    const factors = factorsOfLine(out);
+    const at = factors.findIndex(isNumber);
+    const numbers = factors.filter(isNumber);
+    if (numbers.length < 2 && !numbers.some(isOne) && !numbers.some(isZero)) return out;
+    const product = numbers.reduce((a, b) => foldNumeric(op('*', [a, b])));
+    if (!isNumber(product)) return out;
+    if (isZero(product)) return product;
+    const rest = factors.filter((f) => !isNumber(f));
+    if (!rest.length) return product;
+    return productOf(isOne(product) ? rest : [...factors.slice(0, at).filter((f) => !isNumber(f)), product, ...factors.slice(at).filter((f) => !isNumber(f))]);
+  }
+  if (isSum(out)) {
+    const terms = termsOfLine(out);
+    const numeric = (t) => isNumber(t.node);
+    const at = terms.findIndex(numeric);
+    const numbers = terms.filter(numeric);
+    if (numbers.length < 2 && !numbers.some((t) => isZero(t.node))) return out;
+    const total = numbers.map((t) => (t.sign < 0 ? foldNumeric(op('neg', [t.node])) : t.node)).reduce((a, b) => foldNumeric(op('+', [a, b])));
+    if (!isNumber(total)) return out;
+    const before = terms.slice(0, at).filter((t) => !numeric(t)), after = terms.slice(at).filter((t) => !numeric(t));
+    if (isZero(total)) return before.length + after.length ? sumOf([...before, ...after]) : total;
+    const minus = total.token.startsWith('-');
+    return sumOf([...before, { sign: minus ? -1 : 1, node: minus ? foldNumeric(op('neg', [total])) : total }, ...after]);
+  }
+  return out;
 }
 
 /** The steps that tidy a line: where its terms may be written their usual way. */

@@ -95,6 +95,11 @@ export interface Predicate { name: string; doc: string; fn: (node: Expr, ...args
 export function definePredicate(name: string, fn: (node: Expr, ...args: unknown[]) => boolean, doc?: string): void;
 /** A test relating several slots, for a rule's `require`. */
 export function defineRelation(name: string, fn: (...nodes: Expr[]) => boolean, doc?: string): void;
+/**
+ * Run `fn` with these letters as functions of whatever variable a rule differentiates by: `freeOf` and `dependsOn`
+ * then count an operand that mentions one as depending on it (y in d/dx y², for implicit differentiation).
+ */
+export function withDependent<T>(names: Iterable<string> | null | undefined, fn: () => T): T;
 export function getPredicate(name: string): Predicate | null;
 export function getRelation(name: string): Predicate | null;
 export function predicateNames(): string[];
@@ -290,6 +295,11 @@ export interface SolveOptions extends CallOptions {
      * inequality's sign chart between the two ends (a trig inequality is solved only on an interval).
      */
     interval?: [ExprInput, ExprInput];
+    /**
+     * An inequality only: an expression that must have a real value too, wherever the inequality is to hold. The sign of
+     * a derivative counts only where the function is: `solve('-1/x^2 < 0', 'x', { defined: 'ln(x)' })` is x > 0.
+     */
+    defined?: ExprInput;
 }
 export interface CASResult {
     /** The answer, or null when there is none. */
@@ -328,8 +338,31 @@ export interface CAS {
     factor(input: ExprInput, options?: CallOptions): CASResult;
     /** One fraction, common factors canceled. */
     cancel(input: ExprInput, options?: CallOptions): CASResult;
-    /** d/dv, `order` times. */
-    diff(input: ExprInput, v?: string, options?: CallOptions & { order?: number }): CASResult;
+    /**
+     * d/dv, `order` times. `dependent`: letters that are functions of v, whose derivatives stay in the answer
+     * (d/dx of x·y² with y dependent is y² + 2xy·dy/dx); every other letter is a constant.
+     */
+    diff(input: ExprInput, v?: string, options?: CallOptions & { order?: number; dependent?: string | string[] }): CASResult & { dependent?: string[] };
+    /**
+     * Implicit differentiation: both sides of an equation differentiated by `variable`, the `dependent` letters being
+     * functions of it, then solved for the derivative of `for`. Defaults: by t when the equation has a t, else by x;
+     * by t, x and y depend on it, by anything else y does; `for` is y when it depends, else the first dependent (naming it makes it depend).
+     * `implicit('x^2 + y^2 = 25').text` is 'dy/dx = -x/y'; with `{ variable: 't' }`, 'dy/dt = -x·(dx/dt)/y'.
+     * An expression is read as "… = 0", and d/dx(equation) as the equation, by that variable.
+     */
+    implicit(input: ExprInput, options?: CallOptions & { variable?: string; dependent?: string | string[]; for?: string }): {
+        /** The equation dy/dx = … */
+        result: Expr;
+        /** Its right side. */
+        derivative: Expr;
+        /** The equation after differentiating both sides, before solving. */
+        differentiated: Expr;
+        variable: string;
+        dependent: string[];
+        for: string;
+        text: string;
+        steps: Step[];
+    };
     /** ∫ input dv; { from, to } for a definite integral, { constant: true } (or a name, 'k') to add + C. The options may come second. */
     integrate(input: ExprInput, v?: string, options?: IntegrateOptions): CASResult;
     integrate(input: ExprInput, options?: IntegrateOptions): CASResult;

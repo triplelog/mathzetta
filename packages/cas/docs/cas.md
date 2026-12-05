@@ -17,6 +17,7 @@ cas.integrate('\\int_0^1 x^2 dx').text                  // '1/3'
 cas.solve('sqrt(x + 1) = x - 1', 'x').text              // 'x = 3'  (x = 0 is checked and dropped)
 cas.factor('x^4 - 16').text                             // '(x - 2)·(x + 2)·(x^2 + 4)'
 cas.solveSystem(['x + y = 3', 'x - y = 1']).text        // 'x = 2, y = 1'
+cas.implicit('x^2 + y^2 = 25').text                     // 'dy/dx = -x/y'
 cas.approximate('e^(pi sqrt(163))', { digits: 30 }).text // '262537412640768743.999999999999'
 ```
 
@@ -36,7 +37,9 @@ written by `format`), and takes `{ steps, approximate }` (below).
 | `expand(x)`, `factor(x)`, `cancel(x)` | multiplied out; factored over the rationals; one fraction with common factors canceled |
 | `diff(x, v, { order })` | the differentiate rules (rules/calculus.yaml + rules/cas/derivatives.yaml), then the simplify rules; the answer is canceled or multiplied out when that is shorter (never factored: x²·cos x + 2x·sin x stays) |
 | `integrate(x, v, { from, to, constant })` | the integrate rules, then (when no rule fits) one canceled fraction, dividing the polynomials, multiplying out, taking a number out, a linear substitution, polynomial division and partial fractions (linear factors and one irreducible quadratic, by completing the square: ln and arctan), odd powers of sin and cos, the reduction formula for secⁿ and cscⁿ, eᵃˣ·sin bx (by parts twice), sin A cos B (product to sum), √(c − kx²) (a trig substitution), u-substitution (∫ f(g)·g′: x e^(x²), ln x / x, x/(x² + 1)), integration by parts (also ∫ arctan x, arcsin x alone). `from`/`to` (or an `int` with limits) gives F(b) − F(a), refused when the integrand has no value between the limits. `{ constant: true }` adds `+ C` (`{ constant: 'k' }` names it); `integrate(x, options)` works too |
-| `solve(eq, v)` | `{ solutions, result, text, steps, unsolved, always, periodic, period }` — see below (a trig equation's `solutions` are those of one period: cos(2x) = 0 gives −π/4 and π/4 with `period` π, so every answer is one of them plus a whole multiple of π; `period` is null when they do not repeat evenly; `solve(eq, v, { interval: ['0', '2pi'] })` lists every answer in the interval instead, and charts an inequality — a trig one too — between its ends); an inequality (`<` `>` `≤` `≥`, or a chain `-1 < 2x + 1 < 5`) gives `{ pieces, intervals, text }`: `'x < -2 or x > 2'`, `'(-∞, -2) ∪ (2, ∞)'` |
+| `solve(eq, v)` | `{ solutions, result, text, steps, unsolved, always, periodic, period }` — see below (a trig equation's `solutions` are those of one period: cos(2x) = 0 gives −π/4 and π/4 with `period` π, so every answer is one of them plus a whole multiple of π; `period` is null when they do not repeat evenly; `solve(eq, v, { interval: ['0', '2pi'] })` lists every answer in the interval instead, and charts an inequality — a trig one too — between its ends; `{ defined: f }` keeps an inequality to where `f` has a real value); an inequality (`<` `>` `≤` `≥`, or a chain `-1 < 2x + 1 < 5`) gives `{ pieces, intervals, text }`: `'x < -2 or x > 2'`, `'(-∞, -2) ∪ (2, ∞)'` |
+| `diff(x, v, { dependent })` | with letters that are functions of v: their derivatives stay in the answer — `diff('x y^2', 'x', { dependent: ['y'] })` is 2xy·(dy/dx) + y² (without it y is a constant, and the answer y²) |
+| `implicit(eq, { variable, dependent, for })` | implicit differentiation: both sides differentiated, then solved for a derivative: `{ result, derivative, differentiated, variable, dependent, for, text, steps }` — see below |
 | `solveSystem(eqs, vars)` | linear equations, exact elimination: `{ solution: { x, y }, status: 'one' \| 'none' \| 'many' }`, with a step for each thing done to an equation (two change places, one is divided by a number, a multiple of one is taken from another) |
 | `limit(x, v, to, { side })` | the limit as v → to (a number, `\\infty`, `-\\infty`; or a written `\\lim_{x \\to a} …`, one-sided `a^+`): a number, `∞`, `-∞`, or `does not exist` (`exists: false`, `reason`) — see below |
 | `substitute(x, { x: 2, y: 'z + 1' })` | put values in, simplify |
@@ -100,7 +103,32 @@ cas.solve('|2x + 1| < 5').text                // '-3 < x < 2'
 cas.solve('(x - 1)/(x + 2) >= 0').intervals   // '(-∞, -2) ∪ [1, ∞)'
 cas.solve('3 <= 1 - 2x < 7').text             // '-3 < x ≤ -1'
 cas.solve('sqrt(x - 1) < 2').text             // '1 ≤ x < 5'
+cas.solve('-1/x^2 < 0', 'x', { defined: 'ln(x)' }).text   // 'x > 0': only where ln x has a value (the sign of a derivative, where the function is)
 ```
+
+**Implicit differentiation** differentiates both sides of an equation, the dependent letters keeping their
+derivatives (dy/dx is the node `y x der`; the chain rule is the ordinary rules, which now see that y is not a
+constant), and solves the result — always linear in the derivative — for the one asked for.
+
+```js
+cas.implicit('x^2 + y^2 = 25').text                                   // 'dy/dx = -x/y'
+cas.implicit('x^3 + y^3 = 6 x y').text                                // 'dy/dx = -(x^2 - 2y)/(y^2 - 2x)'
+cas.implicit('x^2 + y^2 = 25', { variable: 't' }).text                // 'dy/dt = -x·(dx/dt)/y'      x and y depend on t
+cas.implicit('x^2 + y^2 = 25', { variable: 't', for: 'x' }).text      // 'dx/dt = -y·(dy/dt)/x'
+cas.implicit('x^2 + y^2 = z^2', { variable: 't', dependent: ['x', 'y', 'z'], for: 'z' }).text   // 'dz/dt = (x·(dx/dt) + y·(dy/dt))/z'
+cas.implicit('x y = 1', { variable: 'y', dependent: 'x' }).text       // 'dx/dy = -x/y'
+```
+
+- `variable`: what to differentiate by — t when the equation has a t, else x.
+- `dependent`: the letters that are functions of it — by t, x and y; by anything else, y. Every other letter is a
+  constant (the r of x² + y² = r²).
+- `for`: the letter whose derivative is solved for — y when it depends, else the first dependent. Naming it makes
+  it depend.
+- The steps: `implicit.both-sides`, each side's derivative rules in place (the left side, then the right), then the
+  equation solver's own steps with the derivative as the unknown (`solve.move`, `solve.collect`, `solve.divide`).
+  At `brief` the solving is one step, `implicit.solve`. The last line is always the answer.
+- d/dx(equation) (a `der` of an equation, as MathZetta parses it) is read as that equation by that variable, and an
+  expression as "… = 0".
 
 ## Exact, unless you ask
 
@@ -181,12 +209,15 @@ cas.diff(f, 'x', { steps: { show: ['chain', 'product'], hide: ['tidy'], explain:
   for `hide`: `full` (nothing), `normal` (tagged `hidden` or `detail`), `brief` (also
   `minor` — the sum rule, constants, d/dx x, moving terms, two cases — `tidy`,
   `arithmetic`, `value`). `full` also writes out what the others do in passing: d/dx x = 1
-  as a step, a tidy line as the numbers then the like terms (`normal.numbers`,
+  as a step, a tidy line as the numbers then the like terms (`normal.numbers`: each product's and
+  each sum's numbers made one where they stand, 3·(4x³) - 2·1 + 0 → 12x³ - 2; then
   `normal.collect`), and an equation step as the same done to both sides then each side
   worked out (`solve.both-*`, `solve.each-side`). Every level gives the same answer.
 - `explain`: `true`, `false`, or the ids/tags whose explanations to keep.
 - A hidden step is folded into the next shown one (which lists it in `also`),
-  so each shown step starts where the previous one ended.
+  so each shown step starts where the previous one ended. When every step is hidden
+  (`brief` on d/dx (3x + 1): the sum rule, a constant, a number carried along) `steps` is
+  empty and `result` is the answer all the same: show it as one line.
 - In a rule file, `step: hidden` hides a rule's steps unless `detail: 'full'`.
 
 ## What is code, and what is rules
@@ -255,7 +286,8 @@ Predicates for `when`, besides MathZetta CAS's own (isNumber, isSymbol, contains
 `isNegativeConstant` (e, π, √2 …), `notOne`, `notMinusOne`, `hasMinusSign`,
 `piMultipleAtLeast/Above/Below/AtMost: [k]` (rational multiples of π),
 `hasVariable`/`freeOfVariable` (the unknown being solved for, in isolate rules).
-Relations: `sameAs`, `freeOf`, `dependsOn`, `differs`.
+Relations: `sameAs`, `freeOf`, `dependsOn`, `differs`. (`freeOf` and `dependsOn` count a letter that depends on the
+variable — `diff`'s `dependent`, or `withDependent(names, fn)` from the engine — as mentioning it.)
 
 ## Not (yet) here
 
@@ -264,7 +296,7 @@ even powers of sin·cos together, other trig substitutions); trigonometric inequ
 factoring over the rationals only (x² − 2 stays) and multivariate factoring
 beyond common factors and a² − b², a³ ± b³; trig solutions beyond one turn;
 complex unknowns (in complex mode unknowns are real) and complex calculus;
-assumptions (x > 0). Simplification is "shortest of a few
+assumptions (x > 0); a second derivative found implicitly (d²y/dx²), and an implicit derivative's value at a point. Simplification is "shortest of a few
 shapes", not a search.
 
 ## Checks

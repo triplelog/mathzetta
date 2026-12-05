@@ -2,9 +2,38 @@
 
 Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@mathzetta/cas`.
 
+## @mathzetta/cas 0.3.6
+
+Not published yet. Found by reading the steps of some nine hundred worked problems (calcvidnew's `test/sound.test.mjs`).
+
+- **Implicit differentiation: `implicit(equation, { variable, dependent, for })`.** Both sides are differentiated,
+  the dependent letters keeping their derivatives, and the result is solved for the one asked for:
+  `implicit('x^2 + y^2 = 25')` is dy/dx = -x/y, with the steps (both sides, each rule in place, the terms with dy/dx
+  collected, divided). By default y depends on x; with a t in the equation — or `{ variable: 't' }` — x and y depend
+  on t (related rates: dy/dt = -x·(dx/dt)/y), and every other letter is a constant. `dependent` names the letters,
+  `for` the derivative wanted (dz/dt, dx/dy). d/dx(equation) is read the same way.
+- **`diff(f, v, { dependent: ['y'] })`:** letters that are functions of v, whose derivatives stay in the answer
+  (d/dx of x·y² is 2xy·(dy/dx) + y²). The engine's `freeOf` and `dependsOn` relations take such letters into account
+  inside `withDependent(names, fn)`, a new export of `@mathzetta/cas/engine`.
+- A letter's own derivative is written dy/dx by the built-in text format (it was d/dx (y)).
+- **An equation linear in the unknown inside brackets, with letters, is solved:** cos(a)·(b·x + c) = 1 was "no
+  exact solution" (after dividing by cos a, the sum was left as it stood).
+- **`solve(inequality, v, { defined: f })`:** the inequality only where `f` has a real value too. The sign of a
+  derivative counts only where the function is: -1/x² < 0 holds for every x but 0, yet ln x is concave down only
+  for x > 0 — `solve('-1/x^2 < 0', 'x', { defined: 'ln(x)' })` is x > 0. The ends of f's domain are points of the
+  chart; with `interval` as well, both apply.
+- **An odd power of sine or cosine shows its integral in u.** ∫ sin³x dx went from ∫ (u² - 1) du straight to
+  cos³x/3 - cos x; the line u³/3 - u is now a step of its own (`integrate.term-by-term`), before cos x goes back.
+- **`full`: "Work out the numbers" works them out.** The numbers of a line are made one where they stand, through a
+  product and across a sum (3·(4x³) - 2·1 + 0 is 12x³ - 2; it was 3·4x³ - 2 + 0, the rest left to "Collect like
+  terms"), with ·1, + 0 and a first power gone (`workNumbers` in src/cas/inplace.js). When that is the whole of the
+  tidying, or only a fraction is left to reduce, it stays one step; a line is never turned into decimals (2⁻¹).
+- A limit divided through by x says "by x" (it said "by x^1").
+- Removed a scratch file (`_t3.mjs`) that 0.3.5's repository carried; it was never in the published package.
+
 ## @mathzetta/inlinemath 0.4.2
 
-Not published yet. The CAS builds (`dist/cas.js`, `cas.external.js`, `inlinemath-cas.global.min.js`,
+The CAS builds (`dist/cas.js`, `cas.external.js`, `inlinemath-cas.global.min.js`,
 `inlinemath-cas.external.global.min.js`) carry @mathzetta/cas 0.3.5 — 0.4.1's carried 0.3.1 — so steps shown with
 `stepsHTML` read in order and the derivative rules explain themselves in sentences. Nothing else changes; a page that
 imports `@mathzetta/inlinemath/cas` from source already uses whatever @mathzetta/cas it installs (any 0.3).

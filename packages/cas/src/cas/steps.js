@@ -47,7 +47,6 @@ export function stepOptions(option) {
   };
 }
 
-/** The raw steps → the ones asked for. */
 /**
  * d/dx x = 1 is never a step of its own: where a step leaves a dx/dx factor (the chain rule's inner
  * derivative when the inside is just x: sin x → cos x · dx/dx), the "Derivative of the variable" step that
@@ -75,6 +74,7 @@ function foldVariableDerivatives(raw) {
   return out;
 }
 
+/** The raw steps → the ones asked for. */
 export function selectSteps(raw, options) {
   if (!options) return [];
   // the full level shows what the others do in passing: d/dx x = 1 as a step, a tidy line as two (options.split)

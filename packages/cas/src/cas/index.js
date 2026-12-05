@@ -23,8 +23,8 @@
 import { parse, fromPostfix, op, sym, isOp, walk, nodeCount, replaceAt, exactNum } from '../expr.js';
 import { canon, display, normal, freeSymbols, add, neg, div, isN, keyOf, termsOf as termsOfForm, CasError, withComplex } from './form.js';
 import { readRuleDocs, buildRuleSet, rewrite, codedStep } from './rules.js';
-import { foldNumeric } from '../apply.js';
-import { rewriteInPlace, alignLines, declared } from './inplace.js';
+import { withDependent } from '../predicates.js';
+import { rewriteInPlace, alignLines, declared, workNumbers } from './inplace.js';
 import { stepOptions, selectSteps, asChain, DETAIL } from './steps.js';
 import { expand as expandForm, factorForm, drawFactored, cancel as cancelForm, together as togetherForm } from './poly.js';
 import { solveEquation, solveLinearSystem, solveInequality, substitute as substituteNode } from './solve.js';
@@ -113,6 +113,7 @@ export const MESSAGES = {
   'integrate.expand': 'Multiply out, then integrate term by term.',
   'integrate.substitute': 'Let {u} = {inside}, so d{u} = {du}.',
   'integrate.back': 'Put {inside} back for {u}.',
+  'integrate.term-by-term': 'Integrate term by term: add 1 to each power of {u} and divide by the new power.',
   'integrate.parts': 'By parts with u = {u} and dv = {dv} d{v}: ∫ u dv = u·v - ∫ v du, where v = {V} and du = {du} d{v}.',
   'integrate.constant': 'The number {c} comes out of the integral.',
   'integrate.divide': 'The top has at least the degree of the bottom: divide first.',
@@ -127,10 +128,12 @@ export const MESSAGES = {
   'integrate.reduction': 'The reduction formula for {f} to the power {n}.',
   'integrate.trig-substitution': 'Let {x} = {a}·sin θ: the root becomes {a}·cos θ.',
   substitute: 'Put in the values.',
+  'implicit.both-sides': 'Differentiate both sides with respect to {v}, with {dependent} as {functions} of {v}: by the chain rule, {example}.',
+  'implicit.solve': 'Solve for {d}: its terms on one side, the rest on the other, then divide by what multiplies it.',
 };
 
 /** The calls that run in the CAS's number mode (complex or real). */
-const CALLS = ['normal', 'rewrite', 'simplify', 'expand', 'factor', 'cancel', 'diff', 'differentiate', 'integrate', 'solve', 'solveSystem', 'substitute', 'approximate', 'equivalent', 'limit'];
+const CALLS = ['normal', 'rewrite', 'simplify', 'expand', 'factor', 'cancel', 'diff', 'implicit', 'differentiate', 'integrate', 'solve', 'solveSystem', 'substitute', 'approximate', 'equivalent', 'limit'];
 
 class CAS {
   constructor(set, messages, format, read, complex) {
@@ -177,8 +180,7 @@ class CAS {
     return op(node.op, args);
   }
 
-  /** A step of the CAS's own (not a rule's), worded by MESSAGES. */
-  /** A coded step. `wording`: another message's key, when one step has several wordings (simplify.trig.pythagorean). */
+  /** A step of the CAS's own (not a rule's), worded by MESSAGES. `wording`: another message's key, when one step has several wordings (simplify.trig.pythagorean). */
   step(id, name, tags, from, to, values = {}, wording = id) {
     return codedStep(id, name, tags, from, to, this.messages[wording] ?? this.messages[id] ?? '', values, this.format);
   }
@@ -194,15 +196,18 @@ class CAS {
   }
 
   /**
-   * A line worked out and collected in one step, as two: the numbers first (2·3x + 4 - 1 → 6x + 3), then the
-   * like terms. One step when only one of them changes anything.
+   * A line worked out and collected in one step, as two: the numbers first, where they stand (2·3x + 4 - 1 + 4x →
+   * 6x + 3 + 4x: `workNumbers`), then the like terms. One step when only one of them changes anything.
    */
   splitTidy(step) {
     if (['solve.move', 'solve.divide', 'solve.multiply'].includes(step.id)) return this.splitBothSides(step);
     if (step.id !== 'normal') return [step];
     let from, mid;
-    try { from = parse(step.from); mid = foldNumeric(from); } catch { return [step]; }
-    if (mid.s === from.s || mid.s === step.to) return [step];
+    try { from = parse(step.from); mid = workNumbers(from); } catch { return [step]; }
+    // (nothing but numbers: there are no like terms to collect, so it is one step)
+    if (mid.s === from.s || mid.s === step.to || !freeSymbols(mid).size) return [step];
+    // a whole power below zero is worked out as a decimal (2⁻¹ is 0.5): the line stays in fractions, as one step
+    if (/\d\.\d/.test(mid.s) && !/\d\.\d/.test(step.from)) return [step];
     return [
       this.step('normal.numbers', 'Work out the numbers', ['arithmetic'], from, mid),
       // brackets multiplied out on the way say so
@@ -372,27 +377,46 @@ class CAS {
     return this.result(out, raw, options, {}, start);
   }
 
-  /** d/dv, order times. */
+  /**
+   * One derivative of `node` by `variable`, as steps: differentiated in place, as written — each rule rewrites its own
+   * part of the line, in reading order — then the tidying: the identities the rules leave (adding 0, times 1) one at
+   * a time where they are, then what is left worked out and collected, the one point where terms may move.
+   * @returns {{ node, raw }} raw steps from d/dv(node) to the tidied derivative
+   */
+  derivativeSteps(node, variable, level) {
+    const views = { diff: this.set.view('differentiate'), simp: this.set.view('simplify') };
+    const r = rewriteInPlace(op('der', [node, sym(variable)]), views.diff, { fold: level === 'full' ? null : views, format: this.format });
+    const identities = rewriteInPlace(r.node, views.simp, { format: this.format, order: 'post', maxSteps: 40 });
+    const worked = normal(identities.node);
+    const tidy = rewrite(worked, views.simp, { format: this.format });
+    return { node: tidy.node, raw: [...r.steps, ...identities.steps, ...this.tidyStep(identities.node, worked), ...tidy.steps] };
+  }
+
+  /** The names in a `dependent` option (a name, or a list), without the variable itself. */
+  dependentNames(option, variable) {
+    const names = option === undefined || option === null ? [] : [].concat(option).map(String);
+    for (const name of names) this.variable(null, name);   // each is a variable name
+    return [...new Set(names)].filter((name) => name !== variable);
+  }
+
+  /**
+   * d/dv, order times. `{ dependent: ['y'] }`: letters that are functions of v — their derivatives stay in the answer
+   * (d/dx of x·y² is y² + 2xy·dy/dx); without it every other letter is a constant.
+   */
   diff(input, v, options = {}) {
     const start = this.node(input);
     const variable = this.variable(start, v);
     // one derivative at a time, tidied before the next: the outer derivative's rules then see a
     // finished expression (d/dx x is 1 before the product rule meets it)
-    // Differentiated in place, as written: each rule rewrites its own part of the line, in reading order. Then the
-    // tidying: the identities the rules leave (adding 0, times 1) one at a time where they are, then what is left
-    // worked out and collected — the one point where terms may move.
     const level = typeof options.steps === 'string' ? options.steps : options.steps?.detail;
     const given = declared(start);
-    const views = { diff: this.set.view('differentiate'), simp: this.set.view('simplify') };
+    const dependent = this.dependentNames(options.dependent, variable);
     let node = given;
     const raw = [];
     for (let i = 0; i < (options.order ?? 1); i++) {
-      const r = rewriteInPlace(op('der', [node, sym(variable)]), views.diff, { fold: level === 'full' ? null : views, format: this.format });
-      const identities = rewriteInPlace(r.node, views.simp, { format: this.format, order: 'post', maxSteps: 40 });
-      const worked = normal(identities.node);
-      const tidy = rewrite(worked, views.simp, { format: this.format });
-      raw.push(...r.steps, ...identities.steps, ...this.tidyStep(identities.node, worked), ...tidy.steps);
-      node = tidy.node;
+      const r = withDependent(dependent, () => this.derivativeSteps(node, variable, level));
+      raw.push(...r.raw);
+      node = r.node;
     }
     // a quotient rule's answer canceled, a product rule's multiplied out, when that is shorter
     // ((2x² - 2x(2x + 3))/x⁴ is -2(x + 3)/x³); sums are not factored: x²·cos x + 2x·sin x stays
@@ -406,7 +430,102 @@ class CAS {
       raw.push(this.step(shorter.id, shorter.name, ['shorter'], node, shorter.node));
       node = shorter.node;
     }
-    return this.result(node, raw, options, { variable }, op('der', [start, sym(variable)]));
+    return this.result(node, raw, options, { variable, ...(dependent.length ? { dependent } : {}) }, op('der', [start, sym(variable)]));
+  }
+
+  /**
+   * Implicit differentiation: both sides of an equation differentiated by `variable`, with the `dependent` letters as
+   * functions of it, then solved for one of their derivatives.
+   *   implicit('x^2 + y^2 = 25')                          dy/dx = -x/y
+   *   implicit('x^2 + y^2 = r^2', { variable: 't' })      x and y depend on t: dy/dt = -x·(dx/dt)/y   (r a constant)
+   *   implicit(eq, { variable: 't', dependent: ['x', 'y', 'r'], for: 'r' })
+   * Defaults: the variable is t when the equation has a t, else x; by t, x and y depend on it; by anything else, y
+   * does. `for`: the letter whose derivative is solved for (y when it depends, else the first dependent); naming it
+   * makes it depend, whatever `dependent` lists. An
+   * expression is read as "… = 0", and d/dx(equation) (a `der` of an equation) as the equation, by that variable.
+   * @returns {{ result, derivative, differentiated, variable, dependent, for, text, steps }} result: the equation
+   *   dy/dx = …; derivative: its right side; differentiated: the equation after differentiating, before solving
+   */
+  implicit(input, options = {}) {
+    let start = this.read_(input);
+    let { variable } = options;
+    if (isOp(start) && start.op === 'der' && start.args.length === 2 && start.args[1].type === 'sym') {
+      variable ??= start.args[1].token;
+      start = start.args[0];
+    }
+    if (!isOp(start) || start.op !== '=') start = op('=', [start, exactNum('0')]);
+    if (start.args.length !== 2 || start.args.some((side) => isOp(side) && (side.op === '=' || INEQUALITIES.has(side.op)))) throw new CasError('implicit differentiation takes one equation');
+    const letters = freeSymbols(start);
+    variable = this.variable(null, variable ?? (letters.has('t') ? 't' : 'x'));
+    const given = options.dependent !== undefined && options.dependent !== null;
+    // (a derivative asked for by name, dA/dt, makes its letter depend too)
+    const dependent = this.dependentNames([
+      ...(given ? [].concat(options.dependent) : (variable === 't' ? ['x', 'y'] : ['y']).filter((name) => letters.has(name))),
+      ...(options.for ? [options.for] : []),
+    ], variable);
+    const target = options.for ?? (dependent.includes('y') ? 'y' : dependent[0]);
+    if (!dependent.length) throw new CasError(`no letter here depends on ${variable}: name one with { dependent }`);
+    if (!dependent.includes(target)) throw new CasError(`${target} does not depend on ${variable}: it is not one of { dependent }`);
+    if (!letters.has(target)) throw new CasError(`there is no ${target} in the equation`);
+    const level = typeof options.steps === 'string' ? options.steps : options.steps?.detail;
+    const x = sym(variable);
+    const d = (n) => op('der', [n, x]);
+
+    // 1. differentiate both sides, the left then the right, each in place
+    const [L, R] = start.args.map(declared);
+    const here = dependent.filter((name) => letters.has(name));
+    const raw = [this.step('implicit.both-sides', 'Differentiate both sides', ['implicit'], start, op('=', [d(L), d(R)]), {
+      v: x, dependent: here.map((name) => this.format(sym(name))).join(here.length > 2 ? ', ' : ' and '), functions: here.length > 1 ? 'functions' : 'a function',
+      example: `${this.format(d(op('^', [sym(target), exactNum('2')])))} is ${this.format(op('*', [op('*', [exactNum('2'), sym(target)]), d(sym(target))]))}`,
+    })];
+    const side = (k, whole) => (step) => ({ ...step, from: whole(parse(step.from)).s, to: whole(parse(step.to)).s, path: step.path ? [k, ...step.path] : step.path });
+    const left = withDependent(dependent, () => this.derivativeSteps(L, variable, level));
+    raw.push(...left.raw.map(side(0, (n) => op('=', [n, d(R)]))));
+    const right = withDependent(dependent, () => this.derivativeSteps(R, variable, level));
+    raw.push(...right.raw.map(side(1, (n) => op('=', [left.node, n]))));
+    const differentiated = op('=', [left.node, right.node]);
+    const first = this.select(raw, options.steps, start);
+    const line = first.length ? parse(first[first.length - 1].to) : differentiated;
+
+    // 2. solve for the derivative asked for: a letter stands in for each derivative while the equation solver works
+    // (y′ for dy/dx; it is linear in it), and every step is written back with the derivative
+    const temps = new Map();   // 'y x der' → { name: 'y′', node: dy/dx }
+    for (const name of dependent) {
+      let temp = `${name}′`;
+      while (letters.has(temp)) temp += '′';
+      temps.set(d(sym(name)).s, { name: temp, node: d(sym(name)) });
+    }
+    const hide = (n) => (temps.has(n.s) ? sym(temps.get(n.s).name) : isOp(n) ? op(n.op, n.args.map(hide)) : n);
+    const byName = new Map([...temps.values()].map((t) => [t.name, t.node]));
+    const show = (n) => (n.type === 'sym' && byName.has(n.token) ? byName.get(n.token) : isOp(n) ? op(n.op, n.args.map(show)) : n);
+    const showText = (s) => (typeof s === 'string' ? s.split(' ').map((token) => (byName.has(token) ? byName.get(token).s : token)).join(' ') : s);
+    const wanted = temps.get(d(sym(target)).s);
+    const hidden = hide(line);
+    if (!freeSymbols(hidden).has(wanted.name)) throw new CasError(`differentiating leaves no ${this.format(wanted.node)} to solve for`);
+    const format = this.format;
+    let solved;
+    this.format = (n) => format(show(n));
+    try {
+      solved = this.solve(hidden, wanted.name, { steps: options.steps ?? true });
+    } finally {
+      this.format = format;
+    }
+    if (solved.solutions.length !== 1 || solved.unsolved.length) throw new CasError(`could not solve for ${this.format(wanted.node)}`);
+    const derivative = show(solved.solutions[0]);
+    const result = op('=', [wanted.node, derivative]);
+    if (options.steps === false) return { result, derivative, differentiated, variable, dependent, for: target, text: this.format(result), steps: [] };
+    const steps = [...first, ...solved.steps.map((step) => ({
+      ...step, from: showText(step.from), to: showText(step.to), before: showText(step.before), after: showText(step.after),
+      // (a message that names the unknown as text, not as a part)
+      explanation: step.explanation?.split(wanted.name).join(this.format(wanted.node)),
+    }))];
+    // the solving folded away (brief: moving terms and dividing are minor steps), or already done (y = x²): the
+    // last line is still the answer
+    const end = steps.length ? parse(steps[steps.length - 1].to) : start;
+    if (keyOf(canon(end.args[1])) !== keyOf(canon(derivative)) || end.args[0].s !== wanted.node.s) {
+      steps.push(this.step('implicit.solve', `Solve for ${toText(wanted.node)}`, ['implicit'], end, result, { d: wanted.node }));
+    } else if (end.s !== result.s) steps[steps.length - 1] = { ...steps[steps.length - 1], to: result.s, after: steps[steps.length - 1].after === end.s ? result.s : steps[steps.length - 1].after };
+    return { result, derivative, differentiated, variable, dependent, for: target, text: this.format(result), steps };
   }
 
   /** The derivative node alone (for by-parts and other internal use). */

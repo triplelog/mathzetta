@@ -366,7 +366,7 @@ class Limits {
     };
     const next = op('/', [normal(scale(N)), normal(scale(D))]);
     (this.divided ??= new Set()).add(f.s);
-    this.step('limit.divide-power', 'Divide by the highest power', f, next, { f, power: xp });
+    this.step('limit.divide-power', 'Divide by the highest power', f, next, { f, power: half === 1 ? sym(v) : xp });   // x, not x to the first
     return this.quotient(next, next.args[0], next.args[1], depth + 1);
   }
 

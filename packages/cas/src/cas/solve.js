@@ -297,6 +297,8 @@ function isolate(cas, equation, D, F, v, options, record, found, unsolved, depth
     record(byReciprocal ? 'solve.multiply' : 'solve.divide', byReciprocal ? 'Multiply both sides' : 'Divide both sides', ['move', 'minor'], current, next,
       { by: display(byReciprocal ? N(constant.q.inv()) : constant), v });
     current = next;
+    // what is left is a sum, c·(a·x + b) = d with letters (cos(x·y)·(x·y′ + y) = 1): solve that as it stands
+    if (g.k === 'add') return solveBranch(cas, current, v, options, record, found, unsolved, depth + 1);
   }
   if (current.args[0].type === 'sym' && current.args[0].token === v) {
     found.push(current.args[1]);
@@ -789,6 +791,9 @@ const TRIG = new Set(['sin', 'cos', 'tan', 'csc', 'sec', 'cot']);
  * is 0 (the equation solver finds them), has no value (a denominator is 0) or starts to have one (a root's or a log's
  * argument is 0) cut the line into intervals; one number tested in each interval, and each point itself, says where
  * it holds. Trigonometric inequalities hold on infinitely many intervals: not done here (unsolved).
+ * `options.defined` (an expression): it holds only where that has a real value too — the sign
+ * of a derivative counts only where the function is (1/x > 0 with { defined: ln x } has nothing left of 0 to lose,
+ * but -1/x² < 0 does: only x > 0 is left).
  * @returns {{ pieces: {lo, hi, loClosed, hiClosed}[] | null, steps }} pieces as exact nodes (null: −∞ or ∞)
  */
 export function solveInequality(cas, input, v, options = {}) {
@@ -812,10 +817,11 @@ export function solveInequality(cas, input, v, options = {}) {
   if (!bounded && conditions.some((c) => walk(c.h, 'pre').some(({ node }) => isOp(node) && TRIG.has(node.op) && freeSymbols(node).has(v)))) {
     return { pieces: null, steps, unsolved: true };
   }
+  const defined = options.defined === undefined || options.defined === null ? [] : [cas.node(options.defined)];
   // the critical points
   const where = [];
-  for (const { h } of conditions) {
-    where.push(h);
+  for (const h of [...conditions.map((c) => c.h), ...defined]) {
+    if (!defined.includes(h)) where.push(h);
     for (const { node: n } of walk(h, 'pre')) {
       if (!isOp(n) || !freeSymbols(n).has(v)) continue;
       if (n.op === '/') where.push(n.args[1]);
@@ -849,8 +855,15 @@ export function solveInequality(cas, input, v, options = {}) {
     ends = { lo, hi };
     sorted = sorted.filter((p) => p.x > lo.x + 1e-12 && p.x < hi.x - 1e-12);
   }
+  // is `defined` a real number there?
+  const real = (put, digits) => defined.every((d) => {
+    try {
+      const x = approximate(put(d), { digits });
+      return Number.isFinite(x.re) && Math.abs(x.im) <= 1e-12;
+    } catch { return false; }
+  });
   // does it hold at t (a number)? false where a side has no value
-  const holds = (t) => conditions.every(({ h, op: rel }) => {
+  const holds = (t) => real((d) => substitute(d, v, exactNum(plainDecimal(t))), 20) && conditions.every(({ h, op: rel }) => {
     try {
       const d = approximate(substitute(h, v, exactNum(plainDecimal(t))), { digits: 20 });
       if (!Number.isFinite(d.re) || Math.abs(d.im) > 1e-12) return false;
@@ -860,7 +873,7 @@ export function solveInequality(cas, input, v, options = {}) {
       return false;
     }
   });
-  const holdsAt = (p) => conditions.every(({ h, op: rel }) => {
+  const holdsAt = (p) => real((d) => normal(substitute(d, v, p.node)), 30) && conditions.every(({ h, op: rel }) => {
     try {
       const d = approximate(normal(substitute(h, v, p.node)), { digits: 30 });
       if (!Number.isFinite(d.re) || Math.abs(d.im) > 1e-12) return false;

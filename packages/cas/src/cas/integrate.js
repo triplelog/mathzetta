@@ -247,12 +247,17 @@ function specialForms(cas, node, v) {
       const terms = [...cs].map(([d, c]) => op('*', [display(c), op('/', [op('^', [inside, whole(d + 1)]), whole(d + 1)])]));
       const sum = terms.reduce((all, t) => op('+', [all, t]));
       const result = normal(sign < 0 ? op('neg', [sum]) : sum);
+      // the polynomial's own integral, still in u, on a line of its own: u² − 1 → u³/3 − u, before cos x goes back
+      const termsU = [...cs].map(([d, c]) => op('*', [display(c), op('/', [op('^', [sym(u), whole(d + 1)]), whole(d + 1)])]));
+      const sumU = termsU.reduce((all, t) => op('+', [all, t]));
+      const inUDone = normal(sign < 0 ? op('neg', [sumU]) : sumU);
       return {
         node: result,
         steps: [
           ...first.steps,
           cas.step('integrate.u-substitution', 'Substitute', ['substitute'], next, inU, { u: sym(u), inside, du: sign < 0 ? op('neg', [odd.base]) : odd.base, v }),
-          cas.step('integrate.back', 'Back to ' + v, ['substitute'], inU, result, { u: sym(u), inside }),
+          cas.step('integrate.term-by-term', 'Term by term', ['rewrite'], inU, inUDone, { u: sym(u) }),
+          cas.step('integrate.back', 'Back to ' + v, ['substitute'], inUDone, result, { u: sym(u), inside }),
         ],
       };
     }

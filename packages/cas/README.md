@@ -1,7 +1,7 @@
 # MathZetta CAS
 
-Exact computer algebra with steps you can read: simplify, expand, factor, cancel, differentiate,
-integrate (improper integrals too), solve equations and inequalities, take limits (one-sided too),
+Exact computer algebra with steps you can read: simplify, expand, factor, cancel, differentiate
+(implicitly too: dy/dx from an equation), integrate (improper integrals too), solve equations and inequalities, take limits (one-sided too),
 approximate to any number of digits, and complex numbers if you ask for them. What
 it knows about functions is YAML rules you can read, change, add to or replace; the engine under it
 applies any rules you give it.
@@ -21,6 +21,7 @@ cas.integrate('x x sin *', 'x').text                           // -x·cos(x) + s
 import { parse } from 'mathzetta';                              // or read ordinary math first
 const typed = createCAS({ read: (text) => parse(text) });
 typed.diff('x^3 sin(x)', 'x').text                             // x^3·cos(x) + 3x^2·sin(x)
+typed.implicit('x^2 + y^2 = 25').text                          // dy/dx = -x/y
 ```
 
 Expressions are [MathZetta](https://github.com/triplelog/mathzetta/tree/main/packages/mathzetta)
@@ -270,8 +271,9 @@ src/simplify.js    stepping and running to a fixed point
 src/yaml.js        small YAML reader/writer (no dependencies; also '@mathzetta/cas/yaml')
 src/types.d.ts     the TypeScript declarations
 src/cas/           the CAS: form.js (the normal form: exact fractions, like terms, roots),
-                   rules.js (loading rule files, the rewrite driver), steps.js, poly.js
-                   (expand, factor, cancel), solve.js, integrate.js, approx.js, rational.js,
+                   rules.js (loading rule files, the rewrite driver), steps.js (which steps
+                   to show), inplace.js (steps that read in order), poly.js (expand, factor,
+                   cancel), solve.js, integrate.js, limit.js, trig.js, approx.js, rational.js,
                    text.js, default-rules.js (rules/ bundled; npm run build:rules)
 rules/             arithmetic.yaml and calculus.yaml (the engine's two modes);
                    cas/*.yaml (what the CAS knows about functions), cas/complex/ (complex: true)

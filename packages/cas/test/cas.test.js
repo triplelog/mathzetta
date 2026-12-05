@@ -453,7 +453,11 @@ suite('cas: more integration methods', () => {
     equal(cas.integrate('sin(x)^41', 'x', { steps: false }).text.startsWith('-cos(x)^41/41 + 20cos(x)^39/39'), true);
     assert(Date.now() - start < 1000, `sin^41 took ${Date.now() - start} ms`);
     const ids = cas.integrate('sin(x)^3', 'x').steps.map((s) => s.id);
-    deepEqual(ids, ['integrate.odd-power', 'integrate.u-substitution', 'integrate.back']);
+    deepEqual(ids, ['integrate.odd-power', 'integrate.u-substitution', 'integrate.term-by-term', 'integrate.back']);
+    // the integral in u is worked on a line of its own before cos x goes back: no line jumps from ∫ (u² − 1) du to the answer
+    const inU = cas.integrate('sin(x)^3', 'x').steps[2];
+    deepEqual([inU.from, inU.to], ['u 2 ^ 1 - u 2 int', 'u 3 ^ 3 / u -']);
+    equal(inU.explanation, 'Integrate term by term: add 1 to each power of u and divide by the new power.');
     throws(() => cas.integrate('sin(x)^103', 'x'));
   });
   test('e^(ax)·sin(bx) by parts twice; products of sines and cosines', () => {
@@ -501,6 +505,18 @@ suite('cas: inequalities', () => {
     equal(both('x^3 - x >= 0'), '-1 ≤ x ≤ 0 or x ≥ 1 | [-1, 0] ∪ [1, ∞)');
     equal(both('(x - 1)(x - 2)(x - 3) < 0'), 'x < 1 or 2 < x < 3 | (-∞, 1) ∪ (2, 3)');
     equal(both('x^2 > 2'), 'x < -sqrt(2) or x > sqrt(2) | (-∞, -sqrt(2)) ∪ (sqrt(2), ∞)');
+  });
+  test('{ defined }: only where another expression has a real value (the sign of a derivative, where the function is)', () => {
+    const on = (t, f, o = {}) => { const r = cas.solve(t, 'x', { defined: f, ...o }); return `${r.text} | ${r.intervals}`; };
+    equal(on('-1/x^2 < 0', 'ln(x)'), 'x > 0 | (0, ∞)', 'ln x is concave down where it is, not for x < 0');
+    equal(on('1/x > 0', 'ln(x)'), 'x > 0 | (0, ∞)');
+    equal(on('-x < 0', 'sqrt(1 - x^2)'), '0 < x ≤ 1 | (0, 1]', 'the end of the domain is a point of the chart');
+    equal(on('2x > 0', 'x^2'), both('2x > 0'), 'a function with values everywhere changes nothing');
+    equal(on('-1/x^2 < 0', 'ln(x)', { interval: ['-2', '3'] }), '0 < x ≤ 3 | (0, 3]', 'on an interval too');
+    equal(on('-1/x^2 > 0', 'ln(x)'), 'no solution | ∅');
+    // the chart names the point the domain adds
+    assert(cas.solve('x^2 + 1 > 0', 'x', { defined: 'sqrt(x - 2)' }).steps.some((s) => s.id === 'solve.sign-chart' && s.explanation.includes('2')));
+    equal(on('x^2 + 1 > 0', 'sqrt(x - 2)'), 'x ≥ 2 | [2, ∞)');
   });
   test('linear, chains, roots, logs and exponentials', () => {
     equal(both('2x + 3 > 7'), 'x > 2 | (2, ∞)');
@@ -569,6 +585,8 @@ suite('cas: limits', () => {
     equal(L('\\lim_{x\\to\\infty} \\frac{x}{x^2 + 1}'), '0');
     equal(L('\\lim_{x\\to\\infty} \\left(\\sqrt{x^2 + x} - x\\right)'), '1/2');
     equal(L('\\lim_{x\\to\\infty} \\left(x - \\sqrt{x^2 - 3x}\\right)'), '3/2');
+    // divided by x, said as x (not "x to the first")
+    assert(cas.limit('\\lim_{x\\to\\infty} \\left(\\sqrt{x^2 + x} - x\\right)').steps.some((s) => s.explanation === 'Divide the top and the bottom by x.'));
     equal(L('\\lim_{n\\to\\infty} \\frac{n}{n+1}'), '1');
     equal(L('\\lim_{x\\to\\infty} \\arctan x'), 'π/2');
   });
@@ -1054,6 +1072,16 @@ suite('cas: three levels of detail', () => {
     // the numbers, then the like terms
     deepEqual(ids(cas.simplify('2*3x + 4x - 1 + 5', { steps: 'full' })), ['normal.numbers', 'normal.collect']);
     equal(cas.solve('3(x - 2) + 4 = 2x + 2*3', 'x', { steps: 'full' }).steps[1].explanation, 'Multiply out the brackets and collect like terms.');
+    // the numbers where they stand: through a product (2·3x), across a sum (4 − 1), like terms left for the next step
+    equal(cas.simplify('2*3x + 4 - 1 + 4x', { steps: 'full' }).steps[0].to, '6 x * 3 + 4 x * +');
+    // …and one step when working out the numbers is all there is (3·4x³ − 2·1 + 0), or only a fraction is left to reduce
+    deepEqual(ids(cas.diff('3x^4 - 2x + 7', 'x', { steps: 'full' })).slice(-2), ['d-constant', 'normal']);
+    deepEqual(ids(cas.diff('(2x+1)/4', 'x', { steps: 'full' })).slice(-2), ['d-constant', 'normal']);
+    // ·1 and a first power go with the numbers: with nothing to collect after them, that is the one closing step
+    deepEqual(ids(cas.diff('x^2 sin(x)', 'x', { steps: 'full' })).slice(-2), ['d-variable', 'normal.numbers']);
+    equal(cas.diff('x^2 sin(x)', 'x', { steps: 'full' }).steps.at(-1).to, '2 x * x sin * x 2 ^ x cos * +');
+    // no line turns a fraction into a decimal (2⁻¹ is not written 0.5)
+    assert(cas.simplify('2^(-1) x + 2*3x', { steps: 'full' }).steps.every((s) => !/\d\.\d/.test(s.to)));
     // d/dx x = 1 on its own
     assert(cas.diff('x^2 sin(x)', 'x', { steps: 'full' }).steps.length > cas.diff('x^2 sin(x)', 'x').steps.length);
     for (const r of [q, cas.solve('3(x - 2) + 4 = 2x + 2*3', 'x', { steps: 'full' }), cas.solve('2sin(x) - 1 = 0', 'x', { steps: 'full' })]) assert(chain(r.steps));
@@ -1068,3 +1096,109 @@ suite('cas: three levels of detail', () => {
   });
 });
 
+// Implicit differentiation (0.3.6): letters that depend on the variable, both sides differentiated, solved for a derivative.
+suite('cas: implicit differentiation', () => {
+  const chain = (steps) => steps.every((s, i) => i === 0 || s.from === steps[i - 1].to);
+  const plain = createCAS();   // postfix in: for working with the steps' lines
+  /** A number for an expression in x and y (postfix), at a point. */
+  const at = (node, x, y) => Number(plain.approximate(plain.substitute(node, { x: String(x), y: String(y) }).result, { digits: 12 }).text.replace('−', '-'));
+  /** dy/dx found is -F_x/F_y, with F = left - right (at points off the curve too: nothing uses the equation itself). */
+  function agrees(text, r) {
+    const [L, R] = mz(text).join(' ').split(' ').at(-1) === '=' ? cas.node(text).args : [cas.node(text), plain.node('0')];
+    const F = `${L.s} ${R.s} -`;
+    const Fx = plain.diff(F, 'x', { steps: false }).result, Fy = plain.diff(F, 'y', { steps: false }).result;
+    for (const [x, y] of [[0.7, 1.3], [1.9, 0.4]]) {
+      const want = -at(Fx, x, y) / at(Fy, x, y), got = at(r.derivative, x, y);
+      if (Number.isNaN(want) && Number.isNaN(got)) continue;
+      assert(Math.abs(want - got) <= 1e-8 * Math.max(1, Math.abs(want)), `${text}: ${r.text} is ${got} at (${x}, ${y}), -Fx/Fy is ${want}`);
+    }
+  }
+  const CURVES = ['x^2 + y^2 = 25', 'x^3 + y^3 = 6 x y', 'x^2 y + y^3 = x', 'sin(x y) = x', 'e^(x y) = x + y', 'ln(y) = x^2', 'sqrt(x) + sqrt(y) = 1', 'y = x^2', 'x = y^2',
+    'y/x + x/y = 3', 'cos(x + y) = y', 'x e^y = y', 'ln(x y) = x + y', 'x^2 y^2 = 1', 'sqrt(x y) = x', 'y sin(x) = x cos(y)', '(x + y)^2 = x', '1/x + 1/y = 1', 'y^2 = x^3',
+    'tan(x y) = y', 'e^y = x', 'x^(2/3) + y^(2/3) = 4', 'y^5 + x y = 3', 'sin(y) = x', 'x = sec(y)', 'y^y = x', 'x^y = y^x', 'arctan(y/x) = x'];
+
+  test('diff with dependent letters: their derivatives stay, every other letter is a constant', () => {
+    equal(cas.diff('x y^2', 'x').text, 'y^2');
+    equal(cas.diff('x y^2', 'x', { dependent: 'y' }).text, '2x·y·(dy/dx) + y^2');
+    equal(cas.diff('x^2 + y^2', 't', { dependent: ['x', 'y'] }).text, '2x·(dx/dt) + 2y·(dy/dt)');
+    equal(cas.diff('a y^2', 'x', { dependent: ['y'] }).text, '2a·y·(dy/dx)');            // a is still a constant
+    deepEqual(cas.diff('sin(y)', 'x', { dependent: ['y', 'x'] }).dependent, ['y']);       // the variable is not its own dependent
+    equal(cas.diff('x y^2', 'x').dependent, undefined);
+    // the setting does not outlive the call
+    equal(cas.diff('y^2', 'x').text, '0');
+    throws(() => cas.diff('y^2', 'x', { dependent: ['x + 1'] }));
+  });
+  test('dy/dx from an equation, the same at every level, each a chain to the answer', () => {
+    equal(cas.implicit('x^2 + y^2 = 25').text, 'dy/dx = -x/y');
+    equal(cas.implicit('x^3 + y^3 = 6 x y').text, 'dy/dx = -(x^2 - 2y)/(y^2 - 2x)');
+    equal(cas.implicit('ln(y) = x^2').text, 'dy/dx = 2x·y');
+    equal(cas.implicit('sin(y) = x').text, 'dy/dx = sec(y)');
+    for (const text of CURVES) {
+      const texts = new Set();
+      for (const steps of ['brief', 'normal', 'full']) {
+        const r = cas.implicit(text, { steps });
+        agrees(text, r);
+        assert(chain(r.steps), `${text} (${steps}): the steps are not a chain`);
+        equal(r.steps[0].id, 'implicit.both-sides', text);
+        equal(r.steps.at(-1).to, r.result.s, `${text} (${steps}): the last line is the answer`);
+        equal(r.result.args[0].s, 'y x der');
+        texts.add(r.text);
+      }
+      equal(texts.size, 1, `${text}: ${[...texts].join(' | ')}`);
+      equal(cas.implicit(text, { steps: false }).steps.length, 0);
+    }
+  });
+  test('the steps: both sides, each rule in place, then the terms with dy/dx collected and divided', () => {
+    const r = cas.implicit('x^2 + y^2 = 25');
+    deepEqual(r.steps.map((s) => s.id), ['implicit.both-sides', 'd-sum', 'd-power-of-variable', 'd-power-chain', 'd-constant', 'solve.move', 'solve.divide']);
+    deepEqual(r.steps.map((s) => plain.format(plain.node(s.to))), ['d/dx (x^2 + y^2) = d/dx (25)', 'd/dx (x^2) + d/dx (y^2) = d/dx (25)', '2x + d/dx (y^2) = d/dx (25)',
+      '2x + 2y·(dy/dx) = d/dx (25)', '2x + 2y·(dy/dx) = 0', '2y·(dy/dx) = -2x', 'dy/dx = -x/y']);
+    equal(r.steps[0].explanation, 'Differentiate both sides with respect to x, with y as a function of x: by the chain rule, d/dx (y^2) is 2y·(dy/dx).');
+    equal(r.steps[3].explanation, 'Bring the 2 down and drop the power by one, then multiply by the derivative of y.');
+    equal(r.steps[5].explanation, 'Keep the terms with dy/dx on the left and move the others to the right.');   // the stand-in letter is never seen
+    equal(plain.format(r.differentiated), '2y·(dy/dx) + 2x = 0');
+    assert(r.steps.every((s) => !/′/.test(`${s.from} ${s.to} ${s.explanation}`)));
+    // brief: the solving is folded away, and the answer still has its line
+    deepEqual(cas.implicit('x^2 + y^2 = 25', { steps: 'brief' }).steps.map((s) => s.id), ['implicit.both-sides', 'd-power-of-variable', 'd-power-chain', 'implicit.solve']);
+    equal(cas.implicit('x^2 + y^2 = 25', { steps: 'brief' }).steps.at(-1).explanation, 'Solve for dy/dx: its terms on one side, the rest on the other, then divide by what multiplies it.');
+    // nothing to solve: y = x² is done when both sides are differentiated
+    deepEqual(cas.implicit('y = x^2').steps.map((s) => s.id), ['implicit.both-sides', 'd-power-of-variable']);
+    // full: the same done to both sides, written out
+    assert(cas.implicit('x^2 + y^2 = 25', { steps: 'full' }).steps.some((s) => s.id === 'solve.both-divide'));
+  });
+  test('which letters depend, on what, and which derivative is wanted', () => {
+    const told = (text, options) => { const r = cas.implicit(text, options); return [r.text, r.variable, r.dependent.join(','), r.for].join(' | '); };
+    equal(told('x^2 + y^2 = 25'), 'dy/dx = -x/y | x | y | y');
+    // a t in the equation: by t, with x and y depending on it
+    equal(told('x^2 + y^2 = t'), 'dy/dt = (-2x·(dx/dt) + 1)/(2y) | t | x,y | y');
+    // related rates: by t when asked, the radius a constant unless it is named
+    equal(told('x^2 + y^2 = r^2', { variable: 't' }), 'dy/dt = -x·(dx/dt)/y | t | x,y | y');
+    equal(told('x^2 + y^2 = r^2', { variable: 't', dependent: ['x', 'y', 'r'], for: 'r' }), 'dr/dt = (x·(dx/dt) + y·(dy/dt))/r | t | x,y,r | r');
+    equal(told('x^2 + y^2 = 25', { variable: 't', for: 'x' }), 'dx/dt = -y·(dy/dt)/x | t | x,y | x');
+    equal(told('A = pi r^2', { variable: 't', dependent: ['A', 'r'] }), 'dA/dt = 2π·r·(dr/dt) | t | A,r | A');
+    // a derivative asked for by name makes its letter depend, beside the defaults
+    equal(told('A = pi r^2', { variable: 't', for: 'A' }), 'dA/dt = 0 | t | A | A');                       // r was not said to change
+    equal(told('x^2 + y^2 = z^2', { variable: 't', for: 'z' }), 'dz/dt = (x·(dx/dt) + y·(dy/dt))/z | t | x,y,z | z');
+    equal(told('A = pi r^2', { variable: 't', dependent: ['r'], for: 'A' }), 'dA/dt = 2π·r·(dr/dt) | t | r,A | A');   // …and beside the letters given
+    // x as a function of y
+    equal(told('x y = 1', { variable: 'y', dependent: 'x' }), 'dx/dy = -x/y | y | x | x');
+    // the forms it reads: d/dx(equation), an expression (= 0)
+    equal(told('d/dx(x^2 + y^2 = 25)'), 'dy/dx = -x/y | x | y | y');
+    equal(told('d/dt(x^2 + y^2 = 25)'), 'dy/dt = -x·(dx/dt)/y | t | x,y | y');
+    equal(told('x^2 + y^2 - 25'), 'dy/dx = -x/y | x | y | y');
+    // a letter already named like the stand-in is no trouble
+    equal(cas.implicit('y′ x + y^2 = 1').text, 'dy/dx = -y′/(2y)');
+  });
+  test('what cannot be done says why', () => {
+    throws(() => cas.implicit('x^2 = 4'), 'no letter here depends on x');
+    throws(() => cas.implicit('x^2 + y^2 = 25', { for: 'x' }), 'x does not depend on x');
+    throws(() => cas.implicit('x^2 + y^2 = 25', { dependent: ['y', 'z'], for: 'z' }), 'no z in the equation');
+    throws(() => cas.implicit('x^2 + y^2 = 25', { variable: 'x + 1' }), 'not a variable name');
+    throws(() => cas.implicit('x + y > 2'), 'one equation');
+    throws(() => cas.implicit('x = 2', { dependent: ['y'], for: 'y' }), 'no y in the equation');
+  });
+  test('a sum left in brackets is solved as it stands: c·(a·x + b) = d with letters', () => {
+    equal(cas.solve('cos(a) (b x + c) = 1', 'x').text, 'x = (-c + 1/cos(a))/b');
+    equal(cas.solve('a (x + 1) = b', 'x').text, 'x = b/a - 1');
+  });
+});

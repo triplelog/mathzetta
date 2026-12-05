@@ -101,15 +101,30 @@ function hasOp(n, symbol) {
 // differentiated against is itself a slot. Hence these two.
 const varToken = (n) => (n.type === OP ? null : n.token);
 
+/**
+ * Letters that are functions of the variable (implicit differentiation: y in x² + y² = 25): an operand that mentions
+ * one is not free of the variable, whatever its name. Set around a call with `withDependent`.
+ */
+const dependents = { names: new Set() };
+export function withDependent(names, fn) {
+  const saved = dependents.names;
+  dependents.names = new Set(names ?? []);
+  try { return fn(); } finally { dependents.names = saved; }
+}
+const mentionsVariable = (expr, token) => {
+  const leaves = leafTokens(expr);
+  return leaves.includes(token) || (dependents.names.size > 0 && leaves.some((t) => t !== token && dependents.names.has(t)));
+};
+
 defineRelation('freeOf', (expr, v) => {
   const token = varToken(v);
-  return token !== null && !leafTokens(expr).includes(token);
-}, 'the first operand never mentions the second');
+  return token !== null && !mentionsVariable(expr, token);
+}, 'the first operand never mentions the second (nor a letter that depends on it)');
 
 defineRelation('dependsOn', (expr, v) => {
   const token = varToken(v);
-  return token !== null && leafTokens(expr).includes(token);
-}, 'the first operand does mention the second');
+  return token !== null && mentionsVariable(expr, token);
+}, 'the first operand does mention the second (or a letter that depends on it)');
 
 defineRelation('sameAs', (...nodes) => nodes.every((n) => n.s === nodes[0].s), 'these operands are structurally identical');
 defineRelation('differs', (...nodes) => new Set(nodes.map((n) => n.s)).size === nodes.length, 'these operands are all different');

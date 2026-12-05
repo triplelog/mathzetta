@@ -5,7 +5,7 @@ export {
     format, depth, nodeCount, leafTokens, isNumeric, walk, at, replaceAt,
     VARIADIC, CUSTOM_PREFIX, isCustomFunction, defineOperator, getOperator, isOperator, operators, clearOperators, defineDefaultOperators,
     SLOT, collapsings, keysAt, shapeKey, shapeLeaves,
-    RequirementError, definePredicate, defineRelation, getPredicate, getRelation, predicateNames, relationNames, predicateList, relationList, normalizeCheck,
+    RequirementError, definePredicate, defineRelation, withDependent, getPredicate, getRelation, predicateNames, relationNames, predicateList, relationList, normalizeCheck,
     MAX_VARIANTS, RuleError, compileRule, ruleToSpec, freeSymbols, RuleSet,
     matchNode, matchAll, instantiate, foldNumeric, renderExplanation, rewriteOf, applyMatch, findMatches, matchesAt, step, simplify, simplifyText,
     YamlError, parseYaml, stringifyYaml,
