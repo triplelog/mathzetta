@@ -4,7 +4,7 @@ Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@math
 
 ## mathzetta 1.6.0 and @mathzetta/inlinemath 0.5.0
 
-Not published yet. Notation from papers and blog posts — set theory, norms,
+Published 2026-12-05 (Inline Math's CAS builds carry @mathzetta/cas 0.3.6). Notation from papers and blog posts — set theory, norms,
 ranges, probability — that was read as products of unknown names, or drawn without the brackets it was written with.
 `test/cases/notation.tsv` has what now reads; docs/how-it-works.md ("Known gaps") what still doesn't. Existing input
 reads as it did, with two exceptions (a bar in a probability's brackets, and a power on a name's bracket, both below):
