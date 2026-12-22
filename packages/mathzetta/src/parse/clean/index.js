@@ -26,9 +26,9 @@ import { makeReplacer } from './trie.js';
 import { WORD_REPLACEMENTS, SYMBOL_REPLACEMENTS, trigReplacements } from './replacements.js';
 import { spacedRewrites, compactRewrites } from './latex.js';
 import { extractStrings, markPrimes, placeholder } from './strings.js';
-import { codePhase } from './code-phase.js';
+import { codePhase } from './code-phase.js';   // the code-spelling reader; a "plain" build swaps this file for an identity
 import { englishRewrites } from './english.js';
-import { BAR_OPEN } from '../vocabulary.js';   // the code-spelling reader; a "plain" build swaps this file for an identity
+import { BAR_OPEN, EXP_CALL, NOT_WORD } from '../vocabulary.js';
 
 const replaceWords = makeReplacer(WORD_REPLACEMENTS);
 const replaceSymbols = makeReplacer([...SYMBOL_REPLACEMENTS, ...trigReplacements()]);
@@ -38,14 +38,36 @@ const PHASES = [
     ['english', englishRewrites],
     ['words', replaceWords],
     ['spaced', spacedRewrites],
+    ['not', wordNot],
     ['squeeze', squeeze],
     ['symbols', replaceSymbols],
+    ['exp', wholeExp],
     ['bar', fenceBars],
     ['compact', compactRewrites],
     ['bars', evaluationBars],
     ['tidy', (s) => s.replace(/ {2,}/g, ' ').trim()],   // replacements may have doubled spaces
 ];
 
+/** The word not, in any capitals: `notes` and `is_not` hold no such word. */
+function wordNot(text) {
+    return text.replace(/(?<![A-Za-z0-9_\\.′])not(?![A-Za-z0-9_′])/gi, NOT_WORD);
+}
+
+/**
+ * exp(x)^2 and exp(x)! are of the whole call: there exp stays a function (the parser reads it as e^x, then the
+ * power). Any other exp( is written e^(, as it always was: the table marked both (EXP_CALL).
+ */
+function wholeExp(text) {
+    for (let i = text.indexOf(EXP_CALL); i >= 0; i = text.indexOf(EXP_CALL, i + 1)) {
+        const open = text.indexOf('^', i) + 1;   // (\exp x and \exp{x} have no bracket: the power is x's)
+        const close = text[open] === '(' ? matching(text, open, '(', ')') : text[open] === '[' ? matching(text, open, '[', ']') : -1;
+        const raised = close > 0 && /^(?:\^|!(?!=))/.test(text.slice(close + 1, close + 3));
+        const apart = !raised && /[A-Za-z]/.test(text[i - 1] ?? '') ? ' ' : '';   // \sin\exp(x): not the word sine
+        text = raised ? text.slice(0, i + 1) + text.slice(open) : text.slice(0, i) + apart + text.slice(i + 1);
+        if (!raised) i--;
+    }
+    return text;
+}
 
 const refuseBar = () => { throw new Error('A bar with one limit (\\left. … \\right|_{x = a}) is read only after a derivative, \\left.\\frac{d}{dx} f\\right|_{x=a}; with two, \\left. F \\right|_a^b, it is F at b minus F at a'); };
 
@@ -128,6 +150,9 @@ function topLevelParts(text) {
     return parts;
 }
 
+/** A run of letters straight before \sin, \ln, \int … (not the arc of arc\sin x, which is arcsin). */
+const NAME_THEN_FUNCTION = /(?<![A-Za-z\\])(?!arc\\)([A-Za-z]+)(?=\\(?:a|arc)?(?:sinh?|cosh?|tanh?|sec|csc|cot|ln|log|loglog|int|lim|max|min|det)(?![A-Za-z]))/g;
+
 /**
  * Remove whitespace — except one space between two letters, which keeps
  * words apart: `cos t` must not become `cost`, nor `x y` the word `xy`; and between a letter and a
@@ -136,6 +161,8 @@ function topLevelParts(text) {
 function squeeze(text) {
     // digits in groups of three are one number (1 000, 12 345 678.5): the SI way of writing thousands
     text = text.replace(/(?<![\d.])\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?![\d])/g, (m) => m.replace(/[ \u00A0\u202F]/g, ''));
+    // a name against a function's command: c\ln x is c · ln x (the command loses its backslash: clog, or e\tan x as η·n·x)
+    text = text.replace(NAME_THEN_FUNCTION, '$1 ');
     return text.replace(/\s+/g, (space, at) => {
         const before = text[at - 1] ?? '';
         const after = text[at + space.length] ?? '';

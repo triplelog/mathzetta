@@ -3,7 +3,10 @@
  *
  * Scanning left to right, at each position the longest table key that
  * starts there is replaced, and scanning resumes after the replacement —
- * so replacements never cascade into each other.
+ * so replacements never cascade into each other. A key that ends in a LaTeX
+ * command (\ne, \not\in) is that command only: \ne is not read out of the
+ * front of \newline, nor \le out of \leadsto. A variable typed against it is
+ * let through: \sinx, \alphax, \pir^2.
  */
 
 /**
@@ -29,6 +32,7 @@ export function makeReplacer(entries) {
             node = node.get(key[i]);
         }
         node.end = true;
+        node.command = COMMAND.test(key);
     }
 
     return (text) => {
@@ -37,8 +41,10 @@ export function makeReplacer(entries) {
         while (i < text.length) {
             const length = longestMatch(root, text, i);
             if (length) {
-                out += map.get(text.slice(i, i + length));
+                const key = text.slice(i, i + length);
+                out += map.get(key);
                 i += length;
+                if (COMMAND.test(key) && variableAt(text, i)) out += ' ';
             } else {
                 out += text[i++];
             }
@@ -47,13 +53,29 @@ export function makeReplacer(entries) {
     };
 }
 
+const LETTER = /[A-Za-z]/;
+const COMMAND = /\\[A-Za-z]+$/;
+
+/** A call typed right against a command, \neqder(y, x), \leqmax(a, b): the command ends where the function's name starts. */
+const CALL = /(?:der|dd[a-z]|sqrt|abs|max|min|ln|log|sin|cos|tan)\(/y;
+function callAt(text, at) {
+    CALL.lastIndex = at;
+    return CALL.test(text);
+}
+
+/** One variable's letter straight after a command, \sinx, \pir (no command is another one and such a letter; \sinc and \sech are). */
+const variableAt = (text, at) => /[rtxyz]/.test(text[at] ?? '') && !LETTER.test(text[at + 1] ?? '');
+
+/** Does the command that ends before `at` go on? */
+const goesOn = (text, at) => LETTER.test(text[at] ?? '') && !callAt(text, at) && !variableAt(text, at);
+
 function longestMatch(root, text, start) {
     let node = root;
     let best = 0;
     for (let i = start; i < text.length; i++) {
         node = node.get(text[i]);
         if (!node) break;
-        if (node.end) best = i - start + 1;
+        if (node.end && !(node.command && goesOn(text, i + 1))) best = i - start + 1;
     }
     return best;
 }

@@ -20,7 +20,7 @@
 
 import { operator, isCustomFunction, VARIADIC } from '../operators.js';
 import { PARSE_PRECEDENCE, WRITTEN_TIMES, WRITTEN_POWERS } from './vocabulary.js';
-import { isName, bracketOp } from '../common.js';
+import { isName, bracketOp, powerOfBoth } from '../common.js';
 import { needsParens, precedenceOf } from '../operators.js';
 import { EMPTY_LIST } from './parser.js';
 import { leaf, op, num, sym, firstVariable } from '../tree.js';
@@ -128,7 +128,8 @@ export function buildTree(raw) {
  * name · bracket^n, as the parser hands over E[X]^2 and P(c_i)^2 (the power read on the bracket alone, as it is in
  * 2(x)^3), built as the power of the name with its bracket: (E · X)^2, the product remembering the bracket it was
  * written with. So E[X]^2 and E[X^2] differ, as they do on paper (their difference is a variance, not 0). null when
- * the bracket is not a name's (2(x)^3, x(x + 1)^2: products, the power on the bracket). What follows the power
+ * the bracket is not a name's (2(x)^3, x(x + 1)^2: products, the power on the bracket), or the name is a variable and
+ * the bracket a value (x(y/2)^2, a_n(-1)^n: powerOfBoth in common.js). What follows the power
  * (E[X]^2 y) stays a factor beside it, and what stands before the name (2P(c_i)^2) a factor in front.
  */
 function powerOfNameAndBracket([left, right]) {
@@ -137,7 +138,7 @@ function powerOfNameAndBracket([left, right]) {
     const power = first(right);
     if (power.type !== 'op' || power.op !== '^' || !power.onBracket) return null;
     const [base, exponent] = power.args;
-    if (!writtenAgainstName([left, base])) return null;
+    if (!writtenAgainstName([left, base]) || CONSTANTS.has(lastFactor(left).value) || !powerOfBoth(lastFactor(left), base)) return null;
     const how = power.onBracket;
     const raised = (name) => op('^', [Object.assign(op('*', [name, base]), { written: how }), exponent]);
     // 2P(c_i)^2: only the name (the last factor) takes the bracket
@@ -145,6 +146,9 @@ function powerOfNameAndBracket([left, right]) {
     const put = (n) => (n === power ? onName(left) : op('*', [put(n.args[0]), n.args[1]]));
     return put(right);
 }
+
+/** Letters that are a number, not a name that could be a function's: \pi (d/2)^2 is π · (d/2)², where P(d/2)^2 is (P · d/2)². */
+const CONSTANTS = new Set(['pi', 'tau', 'τ']);
 
 /** The last factor of a product as written: P in 2P(c_i). */
 const lastFactor = (n) => (n.type === 'op' && n.op === '*' && !n.written ? lastFactor(n.args[1]) : n);

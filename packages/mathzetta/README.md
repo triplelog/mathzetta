@@ -58,7 +58,7 @@ Every npm release is on jsDelivr (and unpkg) by itself — nothing to install or
 </script>
 ```
 
-Less than everything — pick on the site's [CDN page](https://mathzetta.com/cdn.html), which writes
+Less than everything — pick on the site's [CDN page](https://mathzetta.com/cdn), which writes
 the snippet and totals the size:
 
 - **`<script>` tags come in flavors** (`tools/flavours.js`; `build/mathzetta.<flavor>.min.js`, each
@@ -120,10 +120,10 @@ tree, postfix, error.
 
 [mathzetta.com](https://mathzetta.com) tries every output live: the
 [playground](https://mathzetta.com/demos/) shows every stage and format of what you type,
-[operators](https://mathzetta.com/demos/operations.html) lists what each one reads and writes as,
-the [API page](https://mathzetta.com/api.html) has every function and option with a live example,
-the [CDN page](https://mathzetta.com/cdn.html) builds a script tag or import map for the outputs you
-pick, and the [postfix quiz](https://mathzetta.com/quiz.html) teaches the algorithm.
+[operators](https://mathzetta.com/demos/operations) lists what each one reads and writes as,
+the [API page](https://mathzetta.com/api) has every function and option with a live example,
+the [CDN page](https://mathzetta.com/cdn) builds a script tag or import map for the outputs you
+pick, and the [postfix quiz](https://mathzetta.com/quiz) teaches the algorithm.
 
 ```bash
 npm test                # ~6,500 checks: unit tests and every table in test/cases

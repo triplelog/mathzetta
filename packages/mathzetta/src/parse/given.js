@@ -13,9 +13,8 @@
  * and every absolute value is closed; P(A || B) (a doubled bar is "or": its second bar would open an absolute value
  * that never closes) and P(A | B | C) are left as they were.
  */
-import { PARSE_PRECEDENCE, OPENERS, CLOSERS } from './vocabulary.js';
+import { PARSE_PRECEDENCE, OPENERS, CLOSERS, PROBABILITY_NAMES } from './vocabulary.js';
 
-const NAMES = new Set(['P', 'p', 'Pr', 'E', 'Var', 'Cov', 'H']);
 /** Marks and alphabets a name may be written under: \hat{p}, \tilde{P}, \mathbb{E}, \mathcal{P}. */
 const MARKS = new Set(['hat', 'bar', 'tilde', 'widehat', 'widetilde', 'overline', 'mathbb', 'mathcal', 'mathbf', 'mathrm', 'mathsf', 'mathit', 'boldsymbol', 'bm', 'operatorname']);
 const GIVEN = '∣';
@@ -37,7 +36,7 @@ export function givenBars(tokens, nameOf = (t) => t) {
         }
         return -1;
     };
-    const named = (token) => NAMES.has(nameOf(called(token)));
+    const named = (token) => PROBABILITY_NAMES.has(nameOf(called(token)));
     /** Where the bracket of a name that starts at token i opens, or -1: the name, its mark, a subscript, then ( or [. */
     const bracketAfterName = (i) => {
         let k;

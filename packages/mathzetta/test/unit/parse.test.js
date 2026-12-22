@@ -8,6 +8,7 @@ import {
     toLaTeX, toPostfix, toPython, toSQL, toSpeech, toText,
 } from '../../src/all.js';
 import { PHRASES, TRIGGER, englishRewrites } from '../../src/parse/clean/english.js';
+import { SYMBOL_REPLACEMENTS, WORD_REPLACEMENTS } from '../../src/parse/clean/replacements.js';
 import { toRawPostfix } from '../../src/parse/parser.js';
 import { tokenize } from '../../src/parse/tokenize.js';
 
@@ -973,4 +974,44 @@ suite('reading: code people type', () => {
     for (const [code, postfix] of cases) {
         test(code, () => eq(parse(code).join(' '), postfix));
     }
+});
+
+suite('parse: names, commands and marks', () => {
+    test('a number against a two-letter Greek name and a bracket: 2pi(r + 1), mu(x), not 2 · p · i(r + 1)', () => {
+        eq(P('2pi(r+1)'), '2 pi * r 1 + *');
+        eq(P('mu(x+1)'), 'mu x 1 + *');
+        eq(P('2nu(x)'), '2 nu * x *');
+        eq(P('xi(x)'), 'xi x *');
+        eq(P('ab(x)'), 'a x 1 \\:b *', 'any other two letters: a function after a factor, as before');
+    });
+    test('⇒ groups to the right', () => {
+        eq(P('p ⇒ q ⇒ r'), 'p q r \\implies \\implies');
+        eq(P('(p ⇒ q) ⇒ r'), 'p q \\implies r \\implies');
+        eq(P(toLaTeX('(p ⇒ q) ⇒ r')), 'p q \\implies r \\implies');
+        eq(P(toLaTeX('p ⇒ (q ⇒ r)')), 'p q r \\implies \\implies');
+    });
+    test('the word not: only the whole word, in any capitals', () => {
+        eq(P('NOT a > b'), 'a b > \\not');
+        for (const word of ['note', 'notes', 'knot', 'is_not', 'not_a']) eq(P(word).includes('\\not'), false, word);
+        eq(P('x is not 3'), 'x 3 ≠');
+        eq(P('x not in {1, 2}'), 'x 1 2 2 {} ∉');
+    });
+    test('no command matches the front of a longer one', () => {
+        // every LaTeX command the cleaner knows, with letters after it: the longer one is a name, whole
+        for (const [key] of [...WORD_REPLACEMENTS, ...SYMBOL_REPLACEMENTS]) {
+            if (!/^\\[A-Za-z]+$/.test(key)) continue;
+            const longer = `${key}qzk`;
+            eq(parse(`${longer} + 1`), [longer, '1', '+'], longer);
+        }
+    });
+    test('a definition is refused by name', () => {
+        for (const s of ['\\newcommand{\\R}{x} \\R', '\\renewcommand\\R{x} \\R', '\\def\\R{x} \\R', '\\let\\a\\b', '\\DeclareMathOperator{\\f}{f} \\f x']) {
+            throws(() => parse(s), /^Failed to parse expression .*\\(newcommand|renewcommand|def|let|DeclareMathOperator) defines a command/s);
+        }
+    });
+    test("the cleaner's marks are shown as what they stand for", () => {
+        for (const s of ['exp(x)^2', 'not a > b', 'a + 7 % abs(3)', 'x·y']) {
+            for (const text of [clean(s).cleaned, JSON.stringify(parseSteps(s))]) eq(/[\uE000-\uF8FF]/.test(text), false, `${s}: ${text}`);
+        }
+    });
 });

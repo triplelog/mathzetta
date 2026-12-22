@@ -55,9 +55,26 @@ x minus y		["x","y","-"]	x - y
 half of x		["x","2","/"]	\frac{x}{2}
 twice x		["2","x","*"]	2x
 20 percent		["20%"]	20\%
+20% of 50		["20%","50","*"]	20\% \cdot 50
+20 percent of x		["20%","x","*"]	20\% \cdot x
+20% of (30 + 20)		["20%","30","20","+","*"]	20\% \cdot \left(30 + 20\right)
+20\% \text{ of } 50		["20%","50","*"]	20\% \cdot 50
+100 / 20% of 50		["100","20%","50","*","/"]	\frac{100}{20\% \cdot 50}
+10 - 5% of x^2		["10","5%","x","2","^","*","-"]	10 - 5\% \cdot x^2
+20% of 30% of 50		["20%","30%","*","50","*"]	20\% \cdot 30\% \cdot 50
+20% of sin(x)		["20%","x","sin","*"]	
+x% of 80 is 20		["x","100","/","80","*","20","="]	\frac{x}{100} \cdot 80 = 20
+(a + b)% of c		["a","b","+","100","/","c","*"]	\frac{a + b}{100}c
+2/3 of 90		["2","3","/","90","*"]	\frac{2}{3} \cdot 90
+\frac{2}{3} \text{ of } 90		["2","3","/","90","*"]	\frac{2}{3} \cdot 90
 cost is more than budget		["cost","budget",">"]	\mathrm{cost} > \mathrm{budget}
 times + 1		["times","1","+"]	\mathrm{times} + 1
 x is within 0.001 of 7		["x","7","-","abs","0.001","≤"]	\left|x - 7\right| \leq 0.001
 x is within 1% of 7		["x","7","-","abs","1","100","/","7","*","≤"]	\left|x - 7\right| \leq \frac{1}{100} \cdot 7
 x is within 5 percent of y		["x","y","-","abs","5","100","/","y","abs","*","≤"]	\left|x - y\right| \leq \frac{5}{100}\left|y\right|
 x is not within 0.1 of 2		["x","2","-","abs","0.1",">"]	\left|x - 2\right| > 0.1
+
+# not before a comparison in words
+not x is at least 3		["x","3","≥","\\not"]	\neg \left(x \geq 3\right)
+not x is between 3 and 5		["x","3","5","2","[]","∈","\\not"]	\neg \left(x \in [3, 5]\right)
+not HR > 30 and AB > 100		["H","R","*","30",">","\\not","A","B","*","100",">","&"]	\neg \left(HR > 30\right) \land AB > 100

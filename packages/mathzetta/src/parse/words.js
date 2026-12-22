@@ -26,7 +26,8 @@
  * When in doubt, declare the name: parse(text, { names: ['dt', 'pin'] }).
  */
 
-import { PARSE_PRECEDENCE } from './vocabulary.js';
+import { PARSE_PRECEDENCE, FUNCTION_LETTERS } from './vocabulary.js';
+export { FUNCTION_LETTERS };
 import { GREEK } from '../common.js';
 
 /** Function names that can appear inside a run of letters. */
@@ -66,9 +67,6 @@ const WHOLE = new Set([...NAMES, ...WORD_LIST, ...CALL_WORDS, 'true', 'false', '
 
 const LETTER = /^[a-zA-ZͰ-Ͽ∂∇∀∃ℓ⊤⋃⋂△]$/;
 export const isLetters = (text) => text.length > 0 && [...text].every((c) => LETTER.test(c));
-
-/** Single letters that name functions when written f(x): f, g, h, u, v. */
-export const FUNCTION_LETTERS = new Set(['f', 'g', 'h', 'u', 'v', 'F', 'G', 'H']);
 
 export const isFunctionName = (word) => FUNCTION_NAMES.includes(word) || PREFIX_WORDS.includes(word);
 

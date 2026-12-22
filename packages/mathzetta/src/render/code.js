@@ -124,7 +124,7 @@ const comparison = ([, right], node, render) => {
     // a comparison inside a link is bracketed: Python would chain y == x > 0 as (y == x) and (x > 0)
     const own = (n, text) => (n.type === 'op' && PY_COMPARISONS.has(n.op) ? `(${text})` : text);
     const link = (l) => `${l} ${COMPARISONS[node.op]} ${own(b, right)}`;
-    if (a.type === 'op' && COMPARISONS[a.op]) return `np.logical_and(${render(a)}, ${link(own(a.args[1], render(a.args[1])))})`;
+    if (expandChain(node)) return `np.logical_and(${render(a)}, ${link(own(a.args[1], render(a.args[1])))})`;
     return link(own(a, render(a)));
 };
 const NP = {
@@ -632,6 +632,8 @@ function operation(node, render, lang) {
         }
         case 'log':
             if (a.type === 'symbol' && a.value === 'e') return `${lang.math('log')}(${render(b)})`;
+            // log₁₀ 1000 is 3 in log10, 2.9999999999999996 in the quotient (SymPy's logs are exact, and it has no log10)
+            if (a.type === 'number' && (a.value === '10' || a.value === '2') && lang.name !== 'sympy') return `${lang.math(`log${a.value}`)}(${render(b)})`;
             return `(${lang.math('log')}(${render(b)}) / ${lang.math('log')}(${render(a)}))`;
         case 'loglog':
             return `${lang.math('log')}(${lang.math('log')}(${render(a)}))`;
@@ -686,20 +688,12 @@ function operation(node, render, lang) {
             return `${render(a)}, ${render(b)}`;
         case '_':
             return b.type === 'op' ? `${render(a)}[${render(b)}]` : `${render(a)}_${render(b)}`;
-        case 'der':
-            if (!lang.derivative) refuse(lang, 'a derivative');
-            return lang.derivative(render(a), render(b));
+        case 'der':   // SymPy writes its own (ops): numbers have none
+            return refuse(lang, 'a derivative');
         case 'int':
             return integral(args, render, lang);
-        case 'lim':   // a 4th argument says which side: "r" or "l"
-            if (!lang.limit) refuse(lang, 'a limit');
-            // the side is r or l and nothing else: it is written inside quotes, so text there could close them
-            return lang.limit(args.map((x, i) => {
-                if (i !== 3) return render(x);
-                const side = x.type === 'symbol' || x.type === 'string' ? x.value.replace(/^["'`]|["'`]$/g, '') : '';
-                if (side !== 'r' && side !== 'l') throw new Error(`A limit's side is r or l, not ${JSON.stringify(side || x.value || x.op)}`);
-                return `"${side}"`;
-            }));
+        case 'lim':
+            return refuse(lang, 'a limit');
         case '\\sumidx':
             return indexed('sum', args, render, lang);
         case '\\prodidx':
@@ -807,7 +801,6 @@ function integral(args, render, lang) {
     bounds = bounds.map(render);
 
     if (!lang.integral) refuse(lang, 'an integral');
-    if (!lang.python) return lang.integral([render(f), hasVariable ? v : JSON.stringify(v), ...bounds]);
     const definite = bounds.length ? [bounds[0], bounds[1] ?? lang.inf] : null;
     if (!definite && lang.symbolic) refuse(lang, 'an integral with no bounds');
     return lang.integral(null, render(f), v, definite);

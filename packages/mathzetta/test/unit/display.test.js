@@ -469,8 +469,24 @@ suite('as written: a name against a bracket keeps the bracket (beside the postfi
         eq(toText('P(A)^2'), 'P(A)^2');
         eq(parseSteps('x(a+b)^2').written, {});   // a sum keeps its own brackets
     });
+    test('a power after a variable\'s bracket is the bracket\'s own when it holds a value: x(y/2)^2 is x · (y/2)²', () => {
+        eq(shown('x(y/2)^2'), ['x\\left(\\frac{y}{2}\\right)^2', 'x * (y / 2)^2', 'x times the quantity y over 2, squared']);
+        eq(evaluate('x(y/2)^2', { x: 3, y: 4 }), 12);
+        eq(evaluate('a(-1)^n', { a: 5, n: 3 }), -5);
+        eq(toText('a_n(-1)^n'), 'a_n(-1)^n');
+        // the other one needs its brackets, or it would read as the first
+        eq(shown('(x(y/2))^2'), ['\\left(x\\left(\\frac{y}{2}\\right)\\right)^2', '(x(y / 2))^2', 'the quantity x of y over 2, squared']);
+        eq(evaluate('(x(y/2))^2', { x: 3, y: 4 }), 36);
+        eq(shown('(2P(c_i))^2').slice(0, 2), ['\\left(2P\\left(c_{i}\\right)\\right)^2', '(2 * P(c_i))^2']);
+        eq((toMathML('(x(y/2))^2').match(/<mo>\(<\/mo>/g) ?? []).length, 2);
+        eq((toMathML('x(y/2)^2').match(/<mo>\(<\/mo>/g) ?? []).length, 1);
+        // of the two together after a function's name, and around a name, a list or a statement
+        for (const input of ['E[2X]^2', 'P(x/2)^2', 'H(x/2)^2', 'f_1(2x)^2', '\\mathbb{E}[2X]^2', '\\Gamma(n/2)^2', 'r(\\theta)^2', 'w_i(g)^2', 'd(x_i, y_i)^2', '\\mu(A \\cap B)^2']) {
+            eq(parse(input).slice(-2).concat(parse(input.replace(/\^2$/, '')).length), ['2', '^', parse(input).length - 2], input);
+        }
+    });
     test('the text reads back the same, marks and all', () => {
-        for (const input of ['P(c_i)', 'w_i(g)', 'E[X]', 'E[X]^2', 'E[X^2] - E[X]^2', 'P(c_i)^2', '2P(c_i)^2', 'E[X]^2 y', 'E[X]^{n+1}', 'e(x)^2', 'd(g, x_i)', '2P(c_i)', 'P(A \\mid B)',
+        for (const input of ['P(c_i)', 'w_i(g)', 'E[X]', 'E[X]^2', 'E[X^2] - E[X]^2', 'P(c_i)^2', '2P(c_i)^2', 'E[X]^2 y', 'E[X]^{n+1}', 'e(x)^2', 'd(g, x_i)', 'x(y/2)^2', '(x(y/2))^2', '(2P(c_i))^2', 'a_n(-1)^n', 'E[2X]^2', '\\Gamma(n/2)^2', 'r(\\theta)^2', '2P(c_i)', 'P(A \\mid B)',
             '\\max_{a \\in A} Q(s, a)', '2 \\max_x f(x)', '\\arg\\max_\\theta L(\\theta)', '\\sup_x f(x)', 'D(P \\| Q) + D(R \\| S)']) {
             const first = parseSteps(input);
             const again = parseSteps(toText(input));

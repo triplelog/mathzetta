@@ -3,7 +3,7 @@
  */
 
 import { needsParens, operator, NOTATION } from './operators.js';
-import { isNumber } from './parse/vocabulary.js';
+import { isNumber, FUNCTION_LETTERS, PROBABILITY_NAMES } from './parse/vocabulary.js';
 
 export const GREEK = {
     alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ',
@@ -203,6 +203,12 @@ export function unaryNeedsBrackets(parentOp, child) {
 }
 
 /**
+ * After a minus in a language read left to right: -(a * b), in brackets. Beside a / they matter: 6 / -(2 * 3) is -1, and
+ * 6 / -2 * 3 is -9. (Drawn math needs none: its fractions hold what they divide.)
+ */
+export const negatesProduct = (child) => ['*', '/'].includes(bracketOp(child));
+
+/**
  * Should `a * b` be written without a sign, as math is typeset: 2x, xy,
  * 3\sin x, x^2y, \frac{1}{2}x, (x+1)(x-2), 2\sec^2 x? Yes, unless the dot is
  * needed to keep things apart: a digit or sign starting the right side
@@ -262,6 +268,33 @@ export function bracketedSides(node) {
     };
 }
 
+/** Drawn as a sign and a body that nothing closes: what follows is read into the body. (An integral's ends at its dx.) */
+const OPEN_ENDED = new Set(['lim', '\\sumidx', '\\prodidx']);
+
+/**
+ * Does a drawn node end with the body of a ∑, ∏ or lim? As the left factor of a product it needs brackets then:
+ * (∑ i) x is not ∑ i x, and neither is (2 ∑ i) x.
+ */
+export function endsOpen(node) {
+    if (node.type !== 'op') return false;
+    if (OPEN_ENDED.has(node.op)) return true;
+    if (node.op === 'neg' || node.op === 'pm') return !unaryNeedsBrackets(node.op, node.args[0]) && endsOpen(node.args[0]);
+    if (node.op === 'prod') return endsOpen(node.args[node.args.length - 1]);
+    return node.op === '*' && !writtenBrackets(node) && !bracketedSides(node).right && endsOpen(node.args[1]);
+}
+
+/** The body of a ∑, ∏ or lim: a sum (or anything looser) in brackets, ∑ (i + 1), or its end would read as standing beside it. */
+export const bodyNeedsBrackets = (body) => (operator(bracketOp(body))?.prec ?? 100) < 70;
+
+/**
+ * Does the base of a power, a ! or a subscript need brackets because of how it is drawn, though it is a function to the
+ * operator table: (∑ i)², (∫ x dx)², (dy/dx)² (a fraction, as (a/b)² is), ([F]_a^b)²?
+ */
+export const drawnOpen = (node) => node.type === 'op' && (OPEN_ENDED.has(node.op) || ['int', 'der', 'evaluated', 'mean'].includes(node.op));
+
+/** The base of a subscript, x_1: a name, a call or a bracket as it is, anything else (a + b, a², a/b, x₁) in brackets. */
+export const subscriptNeedsBrackets = (base) => drawnOpen(base) || (base.type === 'op' && (base.op === '_' || (operator(bracketOp(base))?.prec ?? 100) < 100));
+
 /** sin(..), sqrt(..), |..|: written with a name or bracket in front. */
 function isFunctionCall(node) {
     if (node.type !== 'op') return false;
@@ -311,6 +344,31 @@ export function notationOnly(node) {
 export function writtenBrackets(node) {
     return node.type === 'op' && node.op === '*' && (node.written === '()' || node.written === '[]') ? [...node.written] : null;
 }
+
+/** Names a bracket is an argument of whatever it holds: the function letters, probabilities, and Greek letters that are mostly functions. */
+const CALLED = new Set([...FUNCTION_LETTERS, ...PROBABILITY_NAMES, 'Γ', 'Φ', 'φ', 'Ψ', 'ψ', 'ζ']);
+const ALPHABETS = new Set(['mathcal', 'mathscr', 'mathfrak', 'mathbb']);
+
+/**
+ * Is a power after a name's bracket a power of the two together? P(c_i)^2 and E[2X]^2 are (P · cᵢ)² and (E · 2X)², as
+ * f(x)^2 is f(x) squared. x(y/2)^2 and a_n(-1)^n are products, x · (y/2)² and aₙ · (−1)ⁿ: a name that isn't a
+ * function's, against a value (a number, a product, a power, a call). Against another name (r(θ)^2, w_i(g)^2), a
+ * list or a statement (d(a, b)^2, μ(A ∩ B)^2) even a variable's bracket is its argument.
+ */
+export function powerOfBoth(name, inside) {
+    let letter = name;
+    while (letter.type === 'op') {
+        if (ALPHABETS.has(letter.op.slice(2))) return true;   // \mathcal{L}(2θ)^2, \mathbb{E}[2X]^2
+        letter = letter.args[0];
+    }
+    if (CALLED.has(letter.value) || isName(inside)) return true;
+    if (inside.type !== 'op') return false;
+    const op = bracketOp(inside);
+    return op === null || op in NOTATION || op === '\\not' || operator(op).prec < 45;
+}
+
+/** Does a power sit on this product as it is written, with no brackets round it: P(c_i)^2, not (x(y/2))^2 or (2P(c_i))^2? */
+export const raisedAsWritten = (node) => writtenBrackets(node) !== null && isName(node.args[0]) && powerOfBoth(node.args[0], node.args[1]);
 
 /** \max and \min as names: the max of \max_{a ∈ A} Q, with what it ranges over as its subscript. */
 export const OPERATOR_NAMES = { '\\max': 'max', '\\min': 'min' };
@@ -427,14 +485,26 @@ const ORDERING = new Set(['<', '>', '≤', '≥', '=', '≠']);
  * A chain of comparisons, 3 < x < 7, read as math: (3 < x) and (x < 7). The postfix keeps the
  * chain as written (3 x < 7 <, so displays show 3 < x < 7); languages that would read it as
  * (3 < x) < 7 — JavaScript, SQL, spreadsheets, GLSL, evaluate() — get the links joined with `&`.
- * Returns the `&` tree, or null when the node isn't a chain.
+ * Returns the `&` tree, or null when the node isn't a chain. (1 < 2) = (2 < 3), whose postfix is written the same way,
+ * is none: an = that compares a comparison with a true/false value asks whether both hold or both fail.
  */
 export function expandChain(node) {
     if (node.type !== 'op' || !ORDERING.has(node.op) || node.args.length !== 2) return null;
     const [left, right] = node.args;
     if (left.type !== 'op' || !ORDERING.has(left.op) || left.args.length !== 2) return null;
+    if (comparesTruth(node.op, left, right)) return null;
     const inner = expandChain(left) ?? left;
     return { type: 'op', op: '&', args: [inner, { type: 'op', op: node.op, args: [left.args[1], right] }] };
+}
+
+/**
+ * Is this = (or ≠) between a comparison and a true/false value, not a link of a chain? Yes when its right side is true or
+ * false and what the comparison ends with can't be: a < b = true, (1 = 1) = (2 < 3). x = y = true stays a chain: y may be true.
+ */
+function comparesTruth(op, left, right) {
+    if ((op !== '=' && op !== '≠') || !isTrueOrFalse(right)) return false;
+    const middle = left.args[1];
+    return (left.op !== '=' && left.op !== '≠') || middle.type === 'number' || (middle.type === 'op' && !TRUE_OR_FALSE.has(middle.op));
 }
 
 /** Is this node text — a string, or + joining texts? (+ on text is joining: SQL writes ||, spreadsheets &.) */

@@ -102,11 +102,14 @@ const comb = (n, k) => {
 };
 const gcd2 = (a, b) => (b ? gcd2(b, a % b) : Math.abs(a));
 /** a mod n takes the divisor's sign, as in math and calculate(): -7 mod 3 is 2 (JavaScript's % gives -1). */
-const mod = (a, n) => ((a % n) + n) % n;
+const mod = (a, n) => {
+    const r = a % n;
+    return r !== 0 && (r < 0) !== (n < 0) ? r + n : r + 0;   // no detour by + n: 0.1 mod 3 is 0.1, 5 mod ∞ is 5
+};
 /** Halves away from zero, as calculate(), spreadsheets and SQL do: round(-2.5) is -3 (Math.round gives -2). */
 const roundHalfAway = (x) => Math.sign(x) * Math.round(Math.abs(x));
 /** The real root: an odd root of a negative number is negative, cbrt(-8) = -2 (as calculate()). */
-const root = (n, x) => (x < 0 && Number.isInteger(n) && n % 2 !== 0 ? -((-x) ** (1 / n)) : x ** (1 / n));
+const root = (n, x) => (n === 3 ? Math.cbrt(x) : x < 0 && Number.isInteger(n) && n % 2 !== 0 ? -((-x) ** (1 / n)) : x ** (1 / n));
 /** Lists are equal entry by entry, as calculate() compares them: [1, 2] = [1, 2]. */
 const same = (a, b) => (Array.isArray(a) && Array.isArray(b)
     ? a.length === b.length && a.every((x, i) => same(x, b[i]))
@@ -133,7 +136,7 @@ const TWO = {
     '*': times,
     '/': (a, b) => (isMatrix(b) ? times(a, M.inverse(b)) : Array.isArray(a) || Array.isArray(b) ? each((x, y) => x / y)(a, b) : a / b),
     '^': power, mod,
-    log: (base, x) => Math.log(x) / Math.log(base),
+    log: (base, x) => (base === 10 ? Math.log10(x) : base === 2 ? Math.log2(x) : Math.log(x) / Math.log(base)),   // log₁₀ 1000 is 3, not 2.9999999999999996
     root,
     atan2: Math.atan2,
     round: (x, d) => roundHalfAway(x * 10 ** d) / 10 ** d,

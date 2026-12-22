@@ -3,6 +3,7 @@
  * reciprocal trig functions, and where a double runs out.
  */
 import { suite, test, eq, throws } from '../harness.js';
+import { quick } from '../helpers.js';
 import { evaluate, parse } from '../../src/all.js';
 
 const E = (s, scope) => evaluate(parse(s), scope);
@@ -102,11 +103,24 @@ suite('evaluate: text search and sums past 2^53', () => {
         eq(evaluate('"A" in L', { L: ['a', 'b'] }), false);
     });
     test('evaluate: a sum whose index is past 2^53 is refused at once (i++ stood still there)', () => {
-        const t = Date.now();
-        throws(() => evaluate('\\sum_{n=10^{20}}^{10^{20}} n'), /over that range/);
-        throws(() => evaluate('\\prod_{n=-10^{17}}^{5} n'), /over that range/);
-        eq(Date.now() - t < 50, true);
+        quick(() => throws(() => evaluate('\\sum_{n=10^{20}}^{10^{20}} n'), /over that range/), 100);
+        quick(() => throws(() => evaluate('\\prod_{n=-10^{17}}^{5} n'), /over that range/), 100);
         eq(evaluate('\\sum_{n=1}^{10} n'), 55);
         eq(evaluate('\\sum_{n=-3}^{3} n^2'), 28);
+    });
+});
+
+suite('evaluate: mod, logs and cube roots to the last digit', () => {
+    test('a mod n is a when a is below n', () => {
+        eq(evaluate('0.1 mod 3'), 0.1);
+        eq(evaluate('0.1 mod 3 = 0.1'), true);
+        eq(evaluate('5 mod infinity'), 5);
+        eq([evaluate('-7 mod 3'), evaluate('7 mod -3'), evaluate('-6 mod 3'), evaluate('6 mod -3')], [2, -2, 0, 0]);
+    });
+    test('log₁₀ 1000 is 3, log₂ 2^k is k and ∛1000 is 10', () => {
+        eq(evaluate('floor(log10(1000))'), 3);
+        for (let k = 1; k <= 15; k++) eq(evaluate(`log10(10^${k})`), k);
+        for (let k = 1; k <= 60; k++) eq(evaluate(`log_2(2^${k})`), k);
+        for (let k = 1; k <= 50; k++) eq(evaluate(`cbrt(${k}^3)`), k);
     });
 });

@@ -413,7 +413,8 @@ suite('python: NaN and infinity', () => {
 
 // Python chains every comparison: y == x > 0 is (y == x) and (x > 0). A comparison inside another is bracketed.
 suite('python: a comparison inside a comparison', () => {
-    const cases = ['(y = x > 0) ? 1 : 2', 'y = (x > 0)', '3 < x < 7', 'x > 0 = (y < 1)', 'y ≠ (x ≤ 1)', '(a < b) = (c < d)'];
+    const cases = ['(y = x > 0) ? 1 : 2', 'y = (x > 0)', '3 < x < 7', 'x > 0 = (y < 1)', 'y ≠ (x ≤ 1)', '(a < b) = (c < d)',
+        '(a < b) ≠ (c < d)', 'a < b = true', 'a = b = c', 'a < b = c', '(a < b) = (c < d) = (x < y)', 'not a > b', 'not a > b and c < d', '!a > b'];
     const scopes = [{ x: 2, y: 1, a: 1, b: 2, c: 2, d: 3 }, { x: -1, y: 0, a: 3, b: 2, c: 2, d: 1 }, { x: 1, y: 1, a: 1, b: 1, c: 1, d: 1 }];
     test('written with brackets', () => {
         eq(toPython('y = (x > 0)'), 'y == (x > 0)');

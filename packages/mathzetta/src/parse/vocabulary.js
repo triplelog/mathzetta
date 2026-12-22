@@ -46,10 +46,28 @@ export const BLANK = '\\blank';
 /** \left. in the cleaned text: where an evaluation bar \left. … \right|_{x = a} opens (clean/index.js reads it). */
 export const BAR_OPEN = '\uE0A6';
 
+/**
+ * exp( as the cleaner first writes it, e^( with this mark before it. Where a power or a ! follows the call, exp(x)^2,
+ * the mark becomes the function (clean/index.js, wholeExp): e^(x)^2 would be e^(x²). Elsewhere it goes.
+ */
+export const EXP_CALL = '\uE065';
+
+/** % where it is a program's remainder before a bracket, a sign or a call: a % (b), a % -b. Binds like * and /, as a%b does. */
+export const REMAINDER = '\uE025';
+
+/** // between operands: floor division, a//b = ⌊a/b⌋. Binds like * and /. (Marked while spaces still count: 1 / / 2 is a mistake.) */
+export const FLOOR_DIVIDE = '\uE02F';
+
+/** The word of after a percentage or a fraction, 20% of 50: a product that binds tighter than * and /, so 100 / 20% of 50 is 100/10. */
+export const OF_TIMES = '\uE06F';
+
+/** The word not (NOT): looser than a comparison and tighter than and/or, as in SQL and Python. ! and ¬ bind tightly. */
+export const NOT_WORD = '\uE0AC';
+
 export const PARSE_PRECEDENCE = {
     // functions
     'ln': FUNCTION, 'log': FUNCTION, 'loglog': FUNCTION, 'logloglog': FUNCTION,
-    'sqrt': FUNCTION, 'sqrtpow': FUNCTION, 'pow': FUNCTION, 'expm1': FUNCTION,
+    'sqrt': FUNCTION, 'sqrtpow': FUNCTION, 'pow': FUNCTION, 'expm1': FUNCTION, [EXP_CALL]: FUNCTION,
     'der': FUNCTION, 'lim': FUNCTION, 'int': FUNCTION,
     'round': FUNCTION, 'fixed': FUNCTION, 'floor': FUNCTION, 'ceil': FUNCTION, 'abs': FUNCTION, 'random': FUNCTION,
     'sum': FUNCTION, 'prod': FUNCTION, '\\sumidx': FUNCTION, '\\prodidx': FUNCTION,
@@ -67,7 +85,7 @@ export const PARSE_PRECEDENCE = {
     '!': 90,
     '\\not': 85,
     '^': 80,
-    '*': 70, '/': 70, 'frac': 70,
+    '*': 70, '/': 70, 'frac': 70, [REMAINDER]: 70, [FLOOR_DIVIDE]: 70, [OF_TIMES]: 72,
     [DOT_TIMES]: 70, [CROSS_TIMES]: 70,   // · and ×, read as * but remembered (WRITTEN_TIMES)
     ...Object.fromEntries(Object.entries(NOTATION).map(([symbol, [prec]]) => [symbol, prec])),   // ⊆ ∖ ∼ ↦ ‥ …
     [NORM_BAR]: 30,   // as an operator (one bar between two operands, D(P ‖ Q)) it is ∥; see parser.js
@@ -78,6 +96,7 @@ export const PARSE_PRECEDENCE = {
     '∈': 32, '∉': 32, '∪': 33, '∩': 33,
     '=': 30, '==': 30, '===': 30, '≠': 30, '≠=': 30, '!==': 30, '≈': 30, '≡': 30,
     'pmod': 2,      // a ≡ b (mod n): applies to the whole statement
+    [NOT_WORD]: 25,
     '&': 20,
     '\\xor': 19,
     '|': 18, '∨': 18,   // ∨ is "or" written so it can't be mistaken for an absolute value bar
@@ -88,12 +107,17 @@ export const PARSE_PRECEDENCE = {
     ',': 5,
 };
 
+/** Single letters that name functions when written f(x): f, g, h, u, v. */
+export const FUNCTION_LETTERS = new Set(['f', 'g', 'h', 'u', 'v', 'F', 'G', 'H']);
+/** Names of probability and expectation, P(A | B), E[X | Y]: a bar in their brackets is "given" (given.js). */
+export const PROBABILITY_NAMES = new Set(['P', 'p', 'Pr', 'E', 'Var', 'Cov', 'H']);
+
 /** Is `text` a word the tokenizer should cut out as an operator? */
 export const isOperatorWord = (text) =>
     Object.prototype.hasOwnProperty.call(PARSE_PRECEDENCE, text);
 
-/** Operators that group right-to-left: 2^3^4 = 2^(3^4). */
-export const RIGHT_ASSOCIATIVE = new Set(['^', '?:', '?', 'log']);
+/** Operators that group right-to-left: 2^3^4 = 2^(3^4), and p ⇒ q ⇒ r = p ⇒ (q ⇒ r), as logic writes it and every output's brackets say. */
+export const RIGHT_ASSOCIATIVE = new Set(['^', '?:', '?', 'log', '\\implies']);
 
 export const OPENERS = ['(', '{', '['];
 export const CLOSERS = [')', '}', ']'];

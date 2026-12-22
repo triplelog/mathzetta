@@ -89,3 +89,33 @@ y = x > 0 and z < 1 ? 1 : 2		["y","x","0",">","z","1","<","&","1","2","?:","="]
 (y = x > 0) ? 1 : 2		["y","x","0",">","=","1","2","?:"]
 a = b and c = d ? 1 : 2		["a","b","=","c","d","=","&","1","2","?:"]
 x = 1 ? a : b		["x","1","=","a","b","?:"]
+
+# exp(x) is one call: a power or a ! after it is of the whole (exp is written e^(, so x^2 went up with it)
+exp(x)^2		["e","x","^","2","^"]	\left(e^x\right)^2
+\exp(x)^2		["e","x","^","2","^"]	\left(e^x\right)^2
+exp(x)!		["e","x","^","!"]	\left(e^x\right)!
+exp(-x)^2 + 1		["e","x","neg","^","2","^","1","+"]	\left(e^{-x}\right)^2 + 1
+2exp(x+1)^2		["2","e","x","1","+","^","2","^","*"]	2\left(e^{x + 1}\right)^2
+2^exp(x)		["2","e","x","^","^"]	2^{e^x}
+exp(x)		["e","x","^"]	e^x
+\exp x^2		["e","x","2","^","^"]	e^{x^2}
+exp(x)=1		["e","x","^","1","="]	e^x = 1
+exp(x)!=1		["e","x","^","1","≠"]	e^x \neq 1
+
+# The word not, and the command, take a comparison whole, as SQL and Python do; ! and ¬ take what is next to them
+not a > b		["a","b",">","\\not"]	\neg \left(a > b\right)
+not a = b and c		["a","b","=","\\not","c","&"]	\neg \left(a = b\right) \land c
+not a or b		["a","\\not","b","|"]	\neg a \lor b
+not (a and b)		["a","b","&","\\not"]	\neg \left(a \land b\right)
+not not p		["p","\\not","\\not"]	\neg \neg p
+\not p		["p","\\not"]	\neg p
+!a > b		["a","\\not","b",">"]	\neg a > b
+¬a > b		["a","\\not","b",">"]	\neg a > b
+not x in {1, 2}		["x","1","2","2","{}","∈","\\not"]	\neg \left(x \in \{1, 2\}\right)
+a and not b < c		["a","b","c","<","\\not","&"]	a \land \neg \left(b < c\right)
+
+# ⇒ groups to the right, and keeps the brackets that say otherwise
+a>1 ⇒ b>1 ⇒ c>1		["a","1",">","b","1",">","c","1",">","\\implies","\\implies"]	a > 1 \Rightarrow b > 1 \Rightarrow c > 1
+a>1 ⇒ (b>1 ⇒ c>1)		["a","1",">","b","1",">","c","1",">","\\implies","\\implies"]	a > 1 \Rightarrow b > 1 \Rightarrow c > 1
+(a>1 ⇒ b>1) ⇒ c>1		["a","1",">","b","1",">","\\implies","c","1",">","\\implies"]	\left(a > 1 \Rightarrow b > 1\right) \Rightarrow c > 1
+a>1 \implies b>1 \implies c>1		["a","1",">","b","1",">","c","1",">","\\implies","\\implies"]	a > 1 \Rightarrow b > 1 \Rightarrow c > 1

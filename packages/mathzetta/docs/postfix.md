@@ -10,7 +10,7 @@ else reads — the renderers, `evaluate()`, and (eventually) MathZetta CAS.
 max(a, b, c)      →  a b c 3 max
 ```
 
-To learn the algorithm by hand, mathzetta.com has a [quiz](https://mathzetta.com/quiz.html): an expression becomes
+To learn the algorithm by hand, mathzetta.com has a [quiz](https://mathzetta.com/quiz): an expression becomes
 postfix one move at a time, with an operator stack, and every answer is checked against `parse()`.
 
 ## Reading it
@@ -88,8 +88,8 @@ Fixed arity — no count token:
 | `⊗` `⊙` `∘` | 2 | `\otimes`, `\odot`, `\circ` between operands (binding like `*`). Notation only | `A B ⊗` |
 | `‥` | 2 | a range of numbers, from `0.67\text{–}0.71` (`\text{-}`, `\text{--}`, `\text{ to }`, `\textendash`) or the word `to` between two numbers (`0.67 to 0.71`): drawn 0.67–0.71, said "0.67 to 0.71". A bare dash between operands, `5 – 3`, is a minus. Notation only | `0.67 0.71 ‥` |
 | `norm` | 1 | ‖x‖, from `\|x\|`, `\lVert x \rVert`, `\left\| x \right\|`, `‖x‖`: \|x\| for a number, the length of a vector (`evaluate`, `calculate`); the code outputs refuse it | `x norm` |
-| `&` `\|` `\not` `\xor` `\nand` `\nor` | 2 (`\not`: 1) | logic | |
-| `\implies` `\iff` | 2 | p ⇒ q (not p, or q) and p ⇔ q (both or neither), looser than every other logic operator. Read from `\Rightarrow`, `\implies`, `⇒`, `\iff`, `\Leftrightarrow`, `⇔` | `p q \implies` |
+| `&` `\|` `\not` `\xor` `\nand` `\nor` | 2 (`\not`: 1) | logic. The word `not` takes the comparison after it, `not a > b`; `!` and `¬` only what is next to them, `!a > b` is `a \not b >` | `a b > \not` |
+| `\implies` `\iff` | 2 | p ⇒ q (not p, or q) and p ⇔ q (both or neither), looser than every other logic operator. `\implies` groups to the right: `p q r \implies \implies` is p ⇒ q ⇒ r. Read from `\Rightarrow`, `\implies`, `⇒`, `\iff`, `\Leftrightarrow`, `⇔` | `p q \implies` |
 | `?:` | 3 | condition, then, else | `c a b ?:` |
 
 `=` binds tighter than `?:`, so `x = 1 ? a : b` tests x = 1 (`x 1 = a b ?:`). One exception reads a definition: when

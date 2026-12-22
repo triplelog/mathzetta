@@ -49,7 +49,9 @@ a function.
 | `x(x+1)`, `x(x)`, `e(x+1)` | x · (x + 1), x · x, e · (x + 1) | Anything more inside, the same letter, or `e` is a product. Use `names: ['x']` to make `x` a function. |
 | `ab(c)` | a · b(c) | Only the last letter is the function. |
 | `P(c_i)`, `L(\gamma)`, `w_i(g)`, `E[X]` | P · cᵢ, L · γ, wᵢ · g, E · X — products, written with their brackets | MathZetta can't know P is a function, so the value is a product; the displays keep the bracket and say "P of c sub i" (docs/postfix.md, "What is kept beside the postfix"). Use `names: ['P']` for a real call. |
+| `2pi(r+1)`, `\pi (d/2)^2` | 2 · π · (r + 1), π · (d/2)² | π and τ are numbers: the bracket multiplies, and a power after it is the bracket's own. `\pi_i(x)` is a name again (πᵢ). |
 | `E[X]^2`, `P(c_i)^2` | (E · X)², (P · cᵢ)², written E[X]² and P(cᵢ)² | The power is of the name with its bracket, so `E[X]^2` is not `E[X^2]` (E · X²). A bracket that is not a name's keeps the power to itself: `2(x)^3` is 2 · x³, `x(x + 1)^2` is x · (x + 1)². |
+| `x(y/2)^2`, `a_n(-1)^n` | x · (y/2)², aₙ · (−1)ⁿ | After a letter that isn't a function's, a power on a bracket that holds a value (a number, a product, a power, a call) is the bracket's own. Write `(x(y/2))^2` for the other. It is of both after `f g h u v F G H`, `P p Pr E Var Cov`, `Γ Φ φ Ψ ψ ζ` and script letters, and around a name, a list or a statement: `r(θ)^2`, `μ(A ∩ B)^2`. |
 
 ### Side by side: implicit products and division
 
@@ -58,6 +60,7 @@ Writing two things side by side multiplies them with the same priority as `*` an
 | You type | MathZetta reads | To get the other reading |
 |---|---|---|
 | `1/2x` | (1/2) · x | `1/(2x)` |
+| `c\ln x`, `e\tan x`, `x\int_0^1 t dt` | c · ln(x), e · tan(x), x · ∫ t dt | A letter against a function's command multiplies it. |
 | `a/bc` | (a/b) · c | `a/(bc)` |
 | `e^2x` | e² · x | `e^{2x}` or `e^(2x)` |
 | `2^x+1` | 2^x + 1 | `2^(x+1)` |
@@ -68,7 +71,8 @@ Writing two things side by side multiplies them with the same priority as `*` an
 |---|---|---|
 | `sin 2x`, `sin x^2` | sin(2x), sin(x²) | The product or power right after it is the argument. |
 | `sin x cos x`, `sin x/x` | sin(x) · cos(x), sin(x)/x | It stops at the next function and at `+ - * /`. |
-| `sin^2 x` | (sin x)² | A power on the function name squares the result. |
+| `sin^2 x`, `\ln^2 x` | (sin x)², (ln x)² | A power on the function name squares the result. |
+| `exp(x)^2`, `\exp x^2` | (eˣ)², e^(x²) | With brackets the power is of the whole call; without, the function takes the power after it. |
 
 ### Powers of −1: a reciprocal, an inverse function, or an inverse trig function
 
@@ -92,6 +96,9 @@ Writing two things side by side multiplies them with the same priority as `*` an
 | `2 + 3 mod 4` | (2 + 3) mod 4 | The word `mod` takes everything on its left, as in math. |
 | `2 + 3 % 4` | 2 + (3 mod 4) | `%` between two numbers binds like `*`, as in code. |
 | `50% * 8`, `10%3` | 0.5 · 8, 10 mod 3 | `%` with nothing after it is percent; between two operands it is mod. |
+| `20% of 50`, `x% of y`, `2/3 of 90` | 20% · 50, (x/100) · y, (2/3) · 90 | `of` after a percentage or a fraction multiplies, and binds tighter than `*` and `/`: `100 / 20% of 50` is 100/10. |
+| `7 // 2` | ⌊7/2⌋ = 3 | Division rounded down, as in Python, at the strength of `*` and `/`. It is not a comment: `x // half` is ⌊x/half⌋. |
+| `100% - 20%`, `a % -b` | 1 − 0.2, a mod −b | A number's `%` before a minus is percent; a name's is mod. |
 | `a ≡ b (mod n)` | the congruence a ≡ b, modulo n | The `(mod n)` applies to the whole statement. |
 
 ### Minus signs and powers; spreadsheet rules after `=`
@@ -123,10 +130,13 @@ Writing two things side by side multiplies them with the same priority as `*` an
 | `\{x \| x > 0\}`, `{x : x > 0}` | the set of x with x > 0 |
 | `{x \| x > 0}` | x or x > 0 (plain braces with `\|` are a group, not a set: use `:` or `\{ \}`) |
 | `n!`, `!n`, `!7!` | n factorial, not n, not (7!) |
+| `not a > b`, `!a > b` | not (a > b), as SQL and Python read the word; (not a) > b, as JavaScript reads the sign |
 | `f'(x)`, `'hello'` | the derivative f′ at x; the text hello |
 | `(0, 1)`, `x \in (0, 1)`, `f(0, 1)` | a pair; x in the open interval; f of two arguments |
 | `x = 1, y = 2` | both equations hold |
 | `3 < x < 7` | a chain: 3 < x and x < 7 |
+| `(1 < 2) = (2 < 3)`, `a < b = true` | an `=` between two truths, not a chain (`x = y = true` is one: y may be true) |
+| `a > 1 ⇒ b > 1 ⇒ c > 1` | a > 1 ⇒ (b > 1 ⇒ c > 1) |
 | `1, 2`, `1,000` | refused: a list needs brackets, and a comma never separates thousands |
 
 ### How far calculus reaches
@@ -135,6 +145,7 @@ Writing two things side by side multiplies them with the same priority as `*` an
 |---|---|---|
 | `d/dx x^2 + 1`, `\frac{d}{dx} x^2 + 1` | d/dx (x² + 1) | A derivative takes the rest of the sum. |
 | `\int x^2 + 1 dx` | ∫ (x² + 1) dx | An integral takes everything up to its `dx`. |
+| `\int_0^1 \int_0^x y dy dx` | ∫₀¹ (∫₀ˣ y dy) dx | The first differential is the inner integral's, with or without `\,` between them. |
 | `\lim_{x\to 0} x + 1`, `\sum_{i=1}^n i + 1` | (lim x) + 1, (∑ i) + 1 | Limits, sums and products stop at `+` and `-`: write `\lim_{x\to 0} (x + 1)`. |
 | `x dx`, `\int x\,dx` | x · d · x, a differential | `d` is a differential after an integral, in `\mathrm{d}x`, or after `\,`. |
 
@@ -190,6 +201,8 @@ spelling, in phases (`clean/index.js`):
    `1e-9`, `True`, and `%` before a bracket or call. Calls are rewritten
    innermost first with bracket matching. `test/unit/roundtrip.test.js`
    writes every test input in each code format and parses it back.
+   `exp(…)` with a power or a `!` after it stays a call, so that `exp(x)^2` is
+   (eˣ)²; any other is written `e^(…)` (the `exp` phase, after `symbols`).
 3. **words** — `WORD_REPLACEMENTS` in `replacements.js`, while spaces still
    mark word boundaries: ` And ` → `&`, ` choose ` → `\comb`.
 4. **spaced** — structural rewrites that need the spaces (`latex.js`):
@@ -209,7 +222,8 @@ spelling, in phases (`clean/index.js`):
    letter or bracket becomes a prime ′, so `f'(x)` and `y''` survive.
 
 Replacement tables match the longest key at each position and never
-cascade (`trie.js`). Entries are case-insensitive unless marked: `Max`
+cascade (`trie.js`). A LaTeX command is matched whole: `\ne` is not the front
+of `\newline`. Entries are case-insensitive unless marked: `Max`
 also covers `max` and `MAX`.
 
 ## 2. Tokenizing (`src/parse/tokenize.js`)
@@ -274,7 +288,9 @@ The rules that make it read the way a person does:
   closes one where an operator is expected; outside one it means "or"
   unless an even number of bars remain (`|a||b|`). `\lor` and `∨` are
   always "or".
-- `!` is a factorial after an operand and logical not before one.
+- `!` is a factorial after an operand and logical not before one, binding
+  tightly; the word `not` takes a whole comparison, and stops at `and`/`or`.
+- `⇒` groups to the right: p ⇒ q ⇒ r is p ⇒ (q ⇒ r).
 
 Commas stay in the output as binary "list" operators, and a bracket pair
 that held commas emits a group token, so `max(1,2,3)` is
@@ -441,11 +457,10 @@ the output differs from the JavaScript in a few deliberate ways:
   functions where GLSL ES 3.0 has them.
 - `30°` is `radians(30.0)`; `mod` is GLSL's `mod()`; `(r, g, b)` is
   `vec3(r, g, b)`; `±x` is `vec2(x, -x)`; `x ∈ ℤ` is `fract(x) == 0.0`.
-- Logic and comparisons need bool operands, as GLSL has no implicit
-  conversion: `a & b` compiles only if `a` and `b` are bools, and `2 < x < 7`
-  doesn't compile at all. Symbolic operators (der, int, lim, ∪) become
-  calls to functions you supply, as in the JavaScript output; strings and
-  nested lists have no GLSL form.
+- GLSL converts nothing by itself: a number in a condition's place is
+  written as "not 0", and `2 < x < 7` as its two halves. What GLSL has no
+  form for (der, int, lim, ∪, text, nested lists) is refused by name, and so
+  is an expression nested more than 500 levels deep.
 
 Shareable filters (a JSON format of math, parameters and chains, and the WebGL runner) are
 [qblur](https://qblur.com), built on this.
@@ -501,31 +516,44 @@ function-call syntax.
 **Add a test:** a row in any `test/cases/*.tsv` (columns are described in
 `test/checks.js`), or a check in `test/unit/`, then `npm test`. `npm run coverage` lists what the
 tables don't cover yet. The same checks run in a browser on
-[mathzetta.com's test runner](https://mathzetta.com/demos/test-runner.html).
+[mathzetta.com's test runner](https://mathzetta.com/demos/test-runner).
 
 ## Known gaps
 
 `test/cases/calculus.tsv` lists the Calculus I notation that works. Not yet:
 
-- Chained inequalities read left to right: `-2 < x < 2` is (−2 < x) < 2
-  (it still displays correctly).
 - A bare list of answers, `x = -1, 2`, needs brackets: `x ∈ {-1, 2}`.
-- Set-builder notation `{x | x > 0}`, piecewise functions, and the
-  "evaluated at" bar `\left.\frac{dy}{dx}\right|_{x=1}`.
 - Primes and Leibniz derivatives are kept as notation: `f′(x)` is a
-  function named f′, and `dy/dx` is `der(y, x)` — nothing computes them.
+  function named f′, and `dy/dx` is `der(y, x)`. `calculate` works out a
+  derivative of an expression at a point (`der(x^3, x = 2)`), not of a named function.
+- `{x | x > 0}` typed with plain braces is a group, x or x > 0: write `{x : x > 0}` or `\{x | x > 0\}` for the set.
+- `\sum 1/n^2` with no bounds stops after the 1, as every ∑ stops at a division: `\sum (1/n^2)`.
+- `\coth`, `\sech` and `\csch` are not functions MathZetta knows: write `1/\tanh(x)`.
 
 Notation from papers and blog posts (test/cases/notation.tsv has what works). Not yet:
 
-- A LaTeX command MathZetta doesn't know (`\foo`) becomes a name, `\foo`, multiplied by its neighbours. Inline Math
-  shows it as typed, so it is seen; nothing warns. Because the longest known command wins at each position, an
-  unknown command that starts with a known one is read out of it (`\triangleleft` as △ then `left`).
+- A LaTeX command MathZetta doesn't know (`\foo`) becomes a name, `\foo`, multiplied by its neighbors. Inline Math
+  shows it as typed, so it is seen; nothing warns. One that defines a command (`\newcommand`, `\def`,
+  `\DeclareMathOperator`) is refused by name: write out what it stands for.
 - `\langle x, y \rangle` (an inner product), `f : A \to B`, a bare list `x_1, \ldots, x_n`, and
-  `\exists x : P` are refused or read oddly.
+  `\exists x : P` are refused.
 - Partial derivatives are products of the letter ∂ (`\frac{\partial f}{\partial x}` draws right and is not `der`);
   `\nabla f` likewise. `\bigcup_{i=1}^{n} A_i` is the letter ⋃ with a subscript and an exponent, not a big operator.
 - `\max_x f(x)`, `\arg\max`, `\sup`, `\inf` with a subscript are names, not operators over a set.
 - `\mathbf{x}` of one letter is read as plain x (so it has a value); `\boldsymbol{x}` and `\bm{x}` stay bold.
 - Units with a slash, `\text{ m/s}`, are a division of names.
-- `P(A | B)` with no LaTeX command anywhere in the input is still "A or B".
+- A bar after a name other than `P`, `p`, `Pr`, `E`, `Var`, `Cov` and `H` is "or", `q(z | x)`: write `\mid` or `given`.
 - `\log` is the natural log everywhere (O(n \log n) is written n ln n); a base is `\log_2`.
+
+Where the outputs differ:
+
+- `random()` is a new number each time it is worked out, and an expression that is written twice works it out twice:
+  `random() in [0.2, 0.5]` in JavaScript compares two numbers, and so does `0.2 < random() < 0.5` everywhere. Give the
+  number a name first.
+- `0.5!` is Γ(1.5) = 0.886 in `calculate`, numpy and SymPy; `evaluate` and JavaScript have factorials of whole numbers
+  only (NaN), and Python's `math.factorial` raises an error.
+- JavaScript's `((a % n) + n) % n` can be off in the last digit (`0.1 mod 3`), and is NaN for `5 mod ∞`; `evaluate`,
+  `calculate` and Python give the number itself.
+- `calculate` calls a numeric integral, limit, derivative or infinite sum exact when two estimates from different points
+  agree on a simple number. What is within rounding of one is taken for it: ∫ of the normal curve from −10 to 10 is
+  written 1 (it is 1 − 10⁻²³).

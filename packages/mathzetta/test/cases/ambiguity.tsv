@@ -39,6 +39,9 @@ sin x^2	["x","2","^","sin"]	sin(x^2)
 sin x cos x	["x","sin","x","cos","*"]	sin(x) * cos(x)
 sin x/x	["x","sin","x","/"]	sin(x) / x
 sin^2 x	["x","sin","2","^"]	sin(x)^2
+exp(x)^2	["e","x","^","2","^"]	(e^x)^2
+\exp(x)^2	["e","x","^","2","^"]	(e^x)^2
+\exp x^2	["e","x","2","^","^"]	e^x^2
 
 # Powers of -1: reciprocal, inverse trig, inverse function
 x^-1	["x","-1","^"]	x^-1
@@ -52,6 +55,7 @@ log x	["x","ln"]	ln(x)
 \log x	["x","ln"]	ln(x)
 log_10(x)	["10","x","log"]	log_10(x)
 log10(100)	["10","100","log"]	log_10(100)
+\ln^2 x	["x","ln","2","^"]	ln(x)^2
 log(8, 2)	["2","8","log"]	log_2(8)
 
 # mod, % and percent
@@ -59,6 +63,8 @@ log(8, 2)	["2","8","log"]	log_2(8)
 2 + 3 % 4	["2","3","4","mod","+"]	2 + (3 mod 4)
 50% * 8	["50%","8","*"]	50% * 8
 10%3	["10","3","mod"]	10 mod 3
+100% - 20%	["100%","20%","-"]	100% - 20%
+a % -b	["a","b","neg","mod"]	a mod -b
 a ≡ b (mod n)	["a","b","≡","n","pmod"]	a ≡ b (mod n)
 
 # Minus signs and powers; spreadsheet rules after =
@@ -76,19 +82,27 @@ a | b	["a","b","|"]	a ∨ b
 {x | x > 0}	["x","x","0",">","|"]	x ∨ x > 0
 n!	["n","!"]	n!
 !n	["n","\\not"]	¬n
+not a > b	["a","b",">","\\not"]	¬(a > b)
+!a > b	["a","\\not","b",">"]	¬a > b
 !7!	["7","!","\\not"]	¬7!
 f'(x)	["x","1","\\:f′"]	f′(x)
 'hello'	["'hello'"]	'hello'
 (0, 1)	["0","1","2","()"]	(0, 1)
 x \in (0, 1)	["x","0","1","2","()","∈"]	x ∈ (0, 1)
 f(0, 1)	["0","1","2","\\:f"]	f(0, 1)
+\max(a, b)	["a","b","2","max"]	max(a, b)
+\max_{a \in A} Q	["\\max","a","A","∈","_","Q","*"]	max_{a ∈ A} Q
 x = 1, y = 2	["x","1","=","y","2","=","&"]	x = 1 ∧ y = 2
+(1 < 2) = (2 < 3)	["1","2","<","2","3","<","="]	1 < 2 = 2 < 3
+a < b = true	["a","b","<","true","="]	a < b = true
 3 < x < 7	["3","x","<","7","<"]	3 < x < 7
+a > 1 ⇒ b > 1 ⇒ c > 1	["a","1",">","b","1",">","c","1",">","\\implies","\\implies"]	a > 1 ⇒ b > 1 ⇒ c > 1
 
 # How far calculus reaches
 d/dx x^2 + 1	["x","2","^","1","+","x","der"]	d/dx(x^2 + 1)
 \frac{d}{dx} x^2 + 1	["x","2","^","1","+","x","der"]	d/dx(x^2 + 1)
 \int x^2 + 1 dx	["x","2","^","1","+","x","2","int"]	∫ x^2 + 1 dx
+\int_0^1 \int_0^x y dy dx	["y","y","0","x","4","int","x","0","1","4","int"]	int(int(y, y, 0, x), x, 0, 1)
 \lim_{x\to 0} x + 1	["x","x","0","→","2","lim","1","+"]	lim(x, x → 0) + 1
 \lim_{x\to 0} (x + 1)	["x","1","+","x","0","→","2","lim"]	lim(x + 1, x → 0)
 \sum_{i=1}^n i + 1	["i","i","1","=","n","3","\\sumidx","1","+"]	sum(i, i = 1, n) + 1
@@ -119,6 +133,7 @@ x(x)	["x","x","*"]	x * x
 0.67\text{–}0.71	["0.67","0.71","‥"]	0.67 ‥ 0.71
 0.67\text{-}0.71	["0.67","0.71","‥"]	0.67 ‥ 0.71
 0.67 to 0.71	["0.67","0.71","‥"]	0.67 ‥ 0.71
+3 to 5	["3","5","‥"]	3 ‥ 5
 \rho = 0.5 to 0.6	["ρ","0.5","0.6","‥","="]	
 x to 5	["x","t","*","o","*","5","*"]	
 # Bars: \mid outside set braces is "given"; so is one | in the brackets of P, p, Pr, E, Var, Cov or H (and the word "given"); after any other name | is "or"; a norm's \| pairs up like |
@@ -136,9 +151,56 @@ D(P \| Q)	["D","P","Q","∥","*"]
 D(P \| Q) + D(R \| S)	["D","P","Q","∥","*","D","R","S","∥","*","+"]	
 # Braces: escaped braces are a set even around one thing; several subscripts are a list
 \{c_i\}	["c","i","_","1","{}"]	{c_i}
+{c_i}	["c","i","_"]	c_i
 x_{i,j}	["x","i","j","2","{}","_"]	x_{i, j}
 q_{(1)}	["q","1","1","()","_"]	q_{(1)}
 # A relation with a side missing, at the start or the end of the input
 \le 4	["\\blank","4","≤"]	≤ 4
 x \approx	["x","\\blank","≈"]	x ≈
 
+
+# pi and tau are numbers: a bracket after them is multiplied, and a power after it is the bracket's (E[X]^2 is of both: notation.tsv)
+2pi(r+1)	["2","pi","*","r","1","+","*"]	2 * π * (r + 1)
+\pi (d/2)^2	["pi","d","2","/","2","^","*"]	π * (d / 2)^2
+pi*(d/2)^2	["pi","d","2","/","2","^","*"]	π * (d / 2)^2
+\tau(x)^2	["τ","x","2","^","*"]	τ * x^2
+\pi_i(x)^2	["pi","i","_","x","*","2","^"]	(π_i * x)^2
+
+# A power after a letter's bracket is the bracket's own when it holds a value; of the two together after a function's name, or around a name, a list or a statement
+x(y/2)^2	["x","y","2","/","2","^","*"]	x * (y / 2)^2
+(x(y/2))^2	["x","y","2","/","*","2","^"]	(x * (y / 2))^2
+2x(y/2)^2 z	["2","x","*","y","2","/","2","^","*","z","*"]	2 * x * (y / 2)^2 * z
+x[y/2]^2	["x","y","2","/","2","^","*"]	x * (y / 2)^2
+a(-1)^n	["a","-1","n","^","*"]	a * (-1)^n
+a_n(-1)^n	["a","n","_","-1","n","^","*"]	a_n * (-1)^n
+a_1(3)^{n-1}	["a","1","_","3","n","1","-","^","*"]	a_1 * 3^(n - 1)
+a(sin x)^2	["a","x","sin","2","^","*"]	a * sin(x)^2
+E[2X]^2	["E","2","X","*","*","2","^"]	(E * (2 * X))^2
+P(x/2)^2	["P","x","2","/","*","2","^"]	(P * (x / 2))^2
+f_1(2x)^2	["f","1","_","2","x","*","*","2","^"]	(f_1 * (2 * x))^2
+\mathcal{L}(2x)^2	["L","1","\\:mathcal","2","x","*","*","2","^"]	(mathcal(L) * (2 * x))^2
+w_i(g)^2	["w","i","_","g","*","2","^"]	(w_i * g)^2
+\mu(A \cap B)^2	["μ","A","B","∩","*","2","^"]	(μ * (A ∩ B))^2
+(2P(c_i))^2	["2","P","*","c","i","_","*","2","^"]	(2 * P * c_i)^2
+
+# // is division rounded down, at the strength of * and /
+7//2	["7","2","/","floor"]	⌊7 / 2⌋
+-7 // 2	["-7","2","/","floor"]	⌊-7 / 2⌋
+2x//3	["2","x","*","3","/","floor"]	⌊2 * x / 3⌋
+a//b*c	["a","b","/","floor","c","*"]	⌊a / b⌋ * c
+a//b//c	["a","b","/","floor","c","/","floor"]	⌊⌊a / b⌋ / c⌋
+1 + x^2//3	["1","x","2","^","3","/","floor","+"]	1 + ⌊x^2 / 3⌋
+1 / / 2	ERROR	
+1///2	ERROR	
+//2	ERROR: '//' is missing an operand	
+7//	ERROR	
+
+# A letter against a function's command is a product, not the start of a longer word
+c\ln x	["c","x","ln","*"]	c * ln(x)
+e\tan x	["e","x","tan","*"]	e * tan(x)
+p\sin\theta	["p","θ","sin","*"]	p * sin(θ)
+x\int_0^1 t dt	["x","t","t","0","1","4","int","*"]	x * int(t, t, 0, 1)
+arc\sin x	["x","arcsin"]	arcsin(x)
+ab\cos x	["a","b","*","x","cos","*"]	a * b * cos(x)
+t\sin{t}	["t","t","sin","*"]	t * sin(t)
+\sin\exp(x)	["e","x","^","sin"]	sin(e^x)

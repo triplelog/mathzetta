@@ -94,9 +94,9 @@ export function compactRewrites(input) {
         } else if (char === '⌊' || char === '⌈') {
             input = input.slice(0, i) + floorCeil(input.slice(i));
         } else if (char === 't') {
-            if (through(3) === '\\int') input = input.slice(0, i - 3) + integral(input.slice(i + 1));
+            if (through(3) === '\\int' && !/[A-Za-z]/.test(input[i + 1] ?? '')) input = input.slice(0, i - 3) + integral(input.slice(i + 1).replace(/^ /, ''));
         } else if (char === 'm') {
-            if (through(5) === '\\binom') {
+            if (through(5) === '\\binom' && !/[A-Za-z]/.test(input[i + 1] ?? '')) {
                 input = input.slice(0, i - 5) + '\\binom' + braceBinomDigits(input.slice(i + 1));
             }
         } else if (char === 'd') {
@@ -109,7 +109,7 @@ export function compactRewrites(input) {
     // a single letter set upright or named is that letter: \mathrm{e}^x, \operatorname{f}(x) (the d of an integral or
     // a derivative, \mathrm{d}x, has been read by now; longer names were set aside whole before cleaning)
     input = input.replace(/\\(?:text|textrm|textit|mathrm|mathit|mathbf|mathsf|operatorname)\{([A-Za-z])\}/g, '$1');
-    return input.replace(/\\log/g, 'log');
+    return input.replace(/\\((?:log)+)(?![A-Za-z])/g, '$1');
 }
 
 // ---- differentials: dy = f'(x)\,dx --------------------------------------------------
@@ -699,23 +699,20 @@ function integral(input) {
     let body;
     let variable = '';
     let rest = '';
-    let d = tail.indexOf('\\mathrm{d}');
-    if (d >= 0) {
-        body = tail.slice(0, d);
-        const named = /^\{([^{}]*)\}/.exec(tail.slice(d + 10));   // \mathrm{d}{x}
-        variable = named ? named[1] : tail[d + 10];
-        rest = tail.slice(d + 10 + (named ? named[0].length : 1));
-    } else if ((d = differential(tail)) >= 0) {
-        body = tail.slice(0, d);
-        variable = tail[d + 1];
-        rest = tail.slice(d + 2);
+    const own = differential(tail);
+    if (own.at >= 0) {
+        body = tail.slice(0, own.at);
+        const named = /^\{([^{}]*)\}/.exec(tail.slice(own.at + own.length));   // \mathrm{d}{x}
+        variable = named ? named[1] : tail[own.at + own.length];
+        rest = tail.slice(own.at + own.length + (named ? named[0].length : 1));
     } else {
-        body = tail;
+        body = tail.slice(0, own.end);   // no differential: the body ends where the brackets around the integral do
+        rest = tail.slice(own.end);
     }
 
     // ∫ dx/(1+x²) written \frac{dx}{1+x^2}: the dx sits in the numerator.
     if (!variable) {
-        const m = /frac\{d([A-Za-z])\}/.exec(body);
+        const m = /frac\{(?:d|\\mathrm\{d\})([A-Za-z\u0370-\u03FF])\}/.exec(body);
         if (m) {
             variable = m[1];
             body = body.replace(m[0], 'frac{1}');
@@ -735,18 +732,42 @@ function integral(input) {
 }
 
 /**
- * Where the `dx` of an integral starts: the first `d` outside any brackets
- * that is followed by a single letter — `x^{2}dx`, `xdx`, `sinx\,dx`.
+ * Where the `dx` of an integral is: { at, length } of its d (`x^{2}dx`, `sinx\,dx`, `x\mathrm{d}x`), outside any
+ * brackets; `at` is -1 when there is none, and `end` is where the integral's surroundings close on it.
+ *
+ * An integral inside the body has a differential of its own, the first that follows it: in \int_0^1 \int_0^x y dy dx
+ * the dy is the inner one's and the dx the outer's.
  */
 function differential(tail) {
+    const upright = differentialsOf(tail, UPRIGHT_D);   // \mathrm{d}, where it is written, is the only d that counts
+    return upright.at >= 0 ? upright : differentialsOf(tail, PLAIN_D);
+}
+const UPRIGHT_D = /\\mathrm\{d\}(?=.)/y;
+/** d and one letter; written together, dydx, each d counts. */
+const PLAIN_D = /d(?=[A-Za-z\u0370-\u03FF](?:d[A-Za-z\u0370-\u03FF])*(?![A-Za-z]))/y;
+
+function differentialsOf(tail, d) {
     let depth = 0;
-    for (let i = 0; i < tail.length; i++) {
+    let inner = 0;   // integrals inside the body still without their differential
+    let i = 0;
+    for (; i < tail.length; i++) {
+        if (CLOSE.includes(tail[i])) { if (--depth < 0) break; continue; }
+        d.lastIndex = i;
+        const found = depth === 0 && d.exec(tail);
+        if (found) {
+            const at = i;
+            i += found[0].length;   // past the variable
+            // dxdy: the last of the run is this integral's (∫ dadx is ∫ d·a dx)
+            d.lastIndex = i + 1;
+            if (inner > 0) inner--;
+            else if (d === UPRIGHT_D || !d.test(tail)) return { at, length: found[0].length, end: i };
+            continue;
+        }
         if (OPEN.includes(tail[i])) depth++;
-        else if (CLOSE.includes(tail[i])) depth--;
-        else if (depth === 0 && tail[i] === 'd' && /[A-Za-z\u0370-\u03FF]/.test(tail[i + 1] ?? '')
-            && !/[A-Za-z]/.test(tail[i + 2] ?? '')) return i;
+        else if (depth === 0 && tail[i] === ',') break;
+        else if (depth === 0 && tail.startsWith('\\int', i) && !/[A-Za-z]/.test(tail[i + 4] ?? '')) inner++;
     }
-    return -1;
+    return { at: -1, length: 0, end: i };
 }
 
 /** After `dd`: `x(f)` → `(f,x)`, or false if no variable letter follows. */

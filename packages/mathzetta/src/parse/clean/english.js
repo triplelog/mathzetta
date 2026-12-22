@@ -9,11 +9,16 @@
  * after `of` is one word, number or bracketed group (`the square root of (x + 1)`).
  */
 
+import { OF_TIMES } from '../vocabulary.js';
+
 // one operand: a bracketed group, or a run of name / number characters (with powers and subscripts)
 // starts only where a run of name characters starts: a regex that tried every position in a long word would be quadratic
 const OPERAND = String.raw`(?:\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}|(?<![\w.′^])[\w.′^]+)`;
 const W = (s) => s.trim().split(/\s+/).join(String.raw`\s+`);   // a phrase's words, any spacing between them
-const phrase = (words) => new RegExp(String.raw`(?<![\w.])${W(words)}(?![\w.])`, 'gi');
+/** The RegExp of a source written below, made once: building the hundred-odd took most of the time a formula with an `and` in it needs. */
+const MADE = new Map();
+const rx = (source) => MADE.get(source) ?? MADE.set(source, new RegExp(source, 'gi')).get(source);
+const phrase = (words) => rx(String.raw`(?<![\w.])${W(words)}(?![\w.])`);
 
 const COMPARISONS = [
     ['is greater than or equal to', '≥'], ['is more than or equal to', '≥'], ['is at least', '≥'], ['is no less than', '≥'], ['is not less than', '≥'],
@@ -60,17 +65,23 @@ export const PHRASES = [
     'is not strictly between', 'is not between', 'is strictly between', 'is between', 'between', 'is in the closed interval from',
     'is within', 'is a whole number', 'is not a whole number', 'is a multiple of', 'is divisible by', 'divides', 'is even', 'is odd', 'is not in', 'is in', 'is an element of',
     'is not', 'is', 'and <', 'or >', 'the absolute value of', 'the square root of', 'the cube root of', 'to the power of',
-    'to the third', 'to the n', 'squared', 'cubed', 'half of', 'twice', 'percent', 'divided by', 'over', 'multiplied by',
+    'to the third', 'to the n', 'squared', 'cubed', 'half of', '% of', 'twice', 'percent', 'divided by', 'over', 'multiplied by',
     'times', 'plus', 'minus', 'modulo', 'given',
 ];
 
 export function englishRewrites(text) {
     if (!TRIGGER.test(text)) return text;
     let t = text;
+    // a rewrite whose first and last words are nowhere in the text is skipped (rewrites only take words away)
+    const low = text.toLowerCase();
+    const has = (words) => { const all = words.split(' '); return low.includes(all[0]) && low.includes(all[all.length - 1]); };
+    const swap = (words, by) => { if (has(words)) t = t.replace(phrase(words), by); };
+    /** `needs`: the words the RegExp can't match without. */
+    const rewrite = (needs, source, by) => { if (has(needs)) t = t.replace(rx(source), by); };
 
     // ranges first: they contain `and`, which must not split them
     const range = (words, open, close, op = '∈') => {
-        t = t.replace(new RegExp(String.raw`(?<![\w.])${W(words)}\s+(${OPERAND})\s+(?:and|to)\s+(${OPERAND})(?:\s+(inclusive|exclusive))?(?![\w.])`, 'gi'),
+        rewrite(words, String.raw`(?<![\w.])${W(words)}\s+(${OPERAND})\s+(?:and|to)\s+(${OPERAND})(?:\s+(inclusive|exclusive))?(?![\w.])`,
             (whole, a, b, mode) => {
                 const [o, c] = mode?.toLowerCase() === 'exclusive' ? ['(', ')'] : mode?.toLowerCase() === 'inclusive' ? ['[', ']'] : [open, close];
                 return ` ${op} ${o}${a}, ${b}${c} `;
@@ -82,7 +93,7 @@ export function englishRewrites(text) {
     range('is between', '[', ']');
     range('between', '[', ']');
     // what speech writes for intervals: x is in the closed interval from 3 to 5
-    t = t.replace(new RegExp(String.raw`(?<![\w.])is\s+(not\s+)?in\s+the\s+(open|closed|half-open)\s+interval\s+from\s+(${OPERAND})\s+to\s+(${OPERAND})`, 'gi'),
+    rewrite('is interval', String.raw`(?<![\w.])is\s+(not\s+)?in\s+the\s+(open|closed|half-open)\s+interval\s+from\s+(${OPERAND})\s+to\s+(${OPERAND})`,
         (whole, not, kind, a, b) => {
             const [o, c] = { open: ['(', ')'], closed: ['[', ']'], 'half-open': ['[', ')'] }[kind.toLowerCase()];
             return ` ${not ? '∉' : '∈'} ${o}${a}, ${b}${c} `;
@@ -90,55 +101,65 @@ export function englishRewrites(text) {
 
     const SUBJECT = String.raw`(${OPERAND})\s+`;
     // tolerances: x is within 0.001 of 7 → |x − 7| ≤ 0.001; x is within 1% of 7 → |x − 7| ≤ 1/100 · |7|
-    t = t.replace(new RegExp(SUBJECT + String.raw`is\s+(not\s+)?within\s+(${OPERAND})\s*(%|\s+percent)?\s+of\s+(${OPERAND})`, 'gi'),
+    rewrite('is within', SUBJECT + String.raw`is\s+(not\s+)?within\s+(${OPERAND})\s*(%|\s+percent)?\s+of\s+(${OPERAND})`,
         (w, x, not, d, pct, c) => `(abs((${x}) - (${c})) ${not ? '>' : '≤'} ${pct ? `(${d})/100 * ${/^\d+(\.\d+)?$/.test(c) ? c : `abs(${c})`}` : `(${d})`})`);
 
     // divisibility and parity: n is even, n is a multiple of 3, 3 divides n
-    t = t.replace(new RegExp(SUBJECT + String.raw`is\s+(?:a\s+)?multiple\s+of\s+(${OPERAND})`, 'gi'), '(($1) mod ($2) = 0)');
-    t = t.replace(new RegExp(SUBJECT + String.raw`is\s+(not\s+)?divisible\s+by\s+(${OPERAND})`, 'gi'), (w, x, not, n) => `((${x}) mod (${n}) ${not ? '≠' : '='} 0)`);
-    t = t.replace(new RegExp(String.raw`(${OPERAND})\s+divides\s+(${OPERAND})`, 'gi'), '(($2) mod ($1) = 0)');
-    t = t.replace(new RegExp(SUBJECT + String.raw`is\s+(not\s+)?(even|odd)(?![\w.])`, 'gi'),
+    rewrite('is multiple', SUBJECT + String.raw`is\s+(?:a\s+)?multiple\s+of\s+(${OPERAND})`, '(($1) mod ($2) = 0)');
+    rewrite('is divisible', SUBJECT + String.raw`is\s+(not\s+)?divisible\s+by\s+(${OPERAND})`, (w, x, not, n) => `((${x}) mod (${n}) ${not ? '≠' : '='} 0)`);
+    rewrite('divides', String.raw`(${OPERAND})\s+divides\s+(${OPERAND})`, '(($2) mod ($1) = 0)');
+    rewrite('is', SUBJECT + String.raw`is\s+(not\s+)?(even|odd)(?![\w.])`,
         (w, x, not, kind) => `((${x}) mod 2 ${(kind.toLowerCase() === 'even') !== Boolean(not) ? '=' : '≠'} 0)`);
 
     // a whole number is 0, 1, 2, … (as US schools use the words): an integer that is not negative. (ℕ is 1, 2, 3, …)
-    t = t.replace(new RegExp(SUBJECT + String.raw`is\s+(not\s+)?a\s+whole\s+number(?![\w.])`, 'gi'),
+    rewrite('is whole', SUBJECT + String.raw`is\s+(not\s+)?a\s+whole\s+number(?![\w.])`,
         (w, x, not) => (not ? `((${x}) ∉ ℤ ∨ (${x}) < 0)` : `((${x}) ∈ ℤ & (${x}) ≥ 0)`));
-    for (const [words, symbol] of PROPERTIES) t = t.replace(phrase(words), ` ${symbol} `);
-    t = t.replace(phrase('is not in'), ' ∉ ').replace(phrase('is in'), ' ∈ ').replace(phrase('is an element of'), ' ∈ ');
-    for (const [words, symbol] of COMPARISONS) t = t.replace(phrase(words), ` ${symbol} `);
-    t = t.replace(phrase('is not'), ' ≠ ');
+    for (const [words, symbol] of PROPERTIES) swap(words, ` ${symbol} `);
+    swap('is not in', ' ∉ ');
+    swap('is in', ' ∈ ');
+    swap('is an element of', ' ∈ ');
+    for (const [words, symbol] of COMPARISONS) swap(words, ` ${symbol} `);
+    swap('is not', ' ≠ ');
     t = t.replace(/(?<=[\w.)\]}′]\s+)is(?=\s+[\w.(\[{-])/gi, ' = ');   // x is 7
 
     // `x > 3 and < 7`: a comparison with no subject takes the one before
     for (let again = true; again;) {
         const before = t;
-        t = t.replace(new RegExp(String.raw`(${OPERAND})\s*(${CMP})\s*(${OPERAND})\s+(and|or)\s+(${CMP})`, 'gi'), '$1 $2 $3 $4 $1 $5');
+        t = t.replace(rx(String.raw`(${OPERAND})\s*(${CMP})\s*(${OPERAND})\s+(and|or)\s+(${CMP})`), '$1 $2 $3 $4 $1 $5');
         again = t !== before;
     }
 
     // the words speech uses for operations, so what MathZetta says it can read back
-    t = t.replace(new RegExp(String.raw`(?<![\w.])(?:the\s+)?absolute\s+value\s+of\s+(${OPERAND})`, 'gi'), 'abs($1)');
-    t = t.replace(new RegExp(String.raw`(?<![\w.])(?:the\s+)?square\s+root\s+of\s+(${OPERAND})`, 'gi'), 'sqrt($1)');
-    t = t.replace(new RegExp(String.raw`(?<![\w.])(?:the\s+)?cube\s+root\s+of\s+(${OPERAND})`, 'gi'), 'root(3, $1)');
-    t = t.replace(new RegExp(String.raw`(${OPERAND})\s+to\s+the\s+power\s+of\s+(${OPERAND})`, 'gi'), '($1)^($2)');
-    t = t.replace(new RegExp(String.raw`(${OPERAND})\s+to\s+the\s+(${Object.keys(ORDINALS).join('|')}|(\d+|n)(?:st|nd|rd|th))(?:\s+power)?(?![\w.])`, 'gi'),
+    rewrite('absolute of', String.raw`(?<![\w.])(?:the\s+)?absolute\s+value\s+of\s+(${OPERAND})`, 'abs($1)');
+    rewrite('square of', String.raw`(?<![\w.])(?:the\s+)?square\s+root\s+of\s+(${OPERAND})`, 'sqrt($1)');
+    rewrite('cube of', String.raw`(?<![\w.])(?:the\s+)?cube\s+root\s+of\s+(${OPERAND})`, 'root(3, $1)');
+    rewrite('to power', String.raw`(${OPERAND})\s+to\s+the\s+power\s+of\s+(${OPERAND})`, '($1)^($2)');
+    rewrite('to the', String.raw`(${OPERAND})\s+to\s+the\s+(${Object.keys(ORDINALS).join('|')}|(\d+|n)(?:st|nd|rd|th))(?:\s+power)?(?![\w.])`,
         (w, x, ord, n) => `(${x})^(${ORDINALS[ord.toLowerCase()] ?? n})`);
-    t = t.replace(new RegExp(String.raw`(${OPERAND})\s+to\s+the\s+(${OPERAND})(?![\w.])`, 'gi'), '($1)^($2)');   // x to the n
+    rewrite('to the', String.raw`(${OPERAND})\s+to\s+the\s+(${OPERAND})(?![\w.])`, '($1)^($2)');   // x to the n
     for (const [words, fn] of FUNCTION_WORDS) {
-        t = t.replace(new RegExp(String.raw`(?<![\w.])(?:the\s+)?${W(words)}\s+of\s+(${OPERAND})`, 'gi'), `${fn}($1)`);
+        rewrite(`${words} of`, String.raw`(?<![\w.])(?:the\s+)?${W(words)}\s+of\s+(${OPERAND})`, `${fn}($1)`);
     }
-    t = t.replace(new RegExp(String.raw`(${OPERAND})\s+squared(?![\w.])`, 'gi'), '($1)^2');
-    t = t.replace(new RegExp(String.raw`(${OPERAND})\s+cubed(?![\w.])`, 'gi'), '($1)^3');
-    t = t.replace(new RegExp(String.raw`(?<![\w.])half\s+of\s+(${OPERAND})`, 'gi'), '($1)/2');
-    t = t.replace(new RegExp(String.raw`(?<![\w.])twice\s+(${OPERAND})`, 'gi'), '2*($1)');
-    t = t.replace(new RegExp(String.raw`(\d+(?:\.\d+)?)\s+percent(?![\w.])`, 'gi'), '$1%');
+    rewrite('squared', String.raw`(${OPERAND})\s+squared(?![\w.])`, '($1)^2');
+    rewrite('cubed', String.raw`(${OPERAND})\s+cubed(?![\w.])`, '($1)^3');
+    rewrite('half of', String.raw`(?<![\w.])half\s+of\s+(${OPERAND})`, '($1)/2');
+    rewrite('twice', String.raw`(?<![\w.])twice\s+(${OPERAND})`, '2*($1)');
+    rewrite('percent', String.raw`(\d+(?:\.\d+)?)\s+percent(?![\w.])`, '$1%');
+    // 20% of 50, x% of y, 2/3 of 90, (a + b)% of c: a product of the two (OF_TIMES, so 100 / 20% of 50 is 100/10)
+    if (has('of')) {
+        const operand = String.raw`(?=[\w.(\[{\\|√§$-])`;
+        t = t.replace(rx(String.raw`(?<![\w.])(\d+\.?\d*|\.\d+)\s*\\?%\s*of(?![\w.])\s*${operand}`), `$1%${OF_TIMES}`);
+        t = t.replace(rx(String.raw`(\\[A-Za-z]+|(?<!\\)${OPERAND})\s*\\?%\s*of(?![\w.])\s*${operand}`), `(($1)/100)${OF_TIMES}`);
+        t = t.replace(rx(String.raw`(?<![\w.^/)\]}]\s*)(\d+\s*\/\s*\d+)\s+of\s+${operand}`), `($1)${OF_TIMES}`);
+        t = t.replace(rx(String.raw`(\\frac\s*\{[^{}]*\}\s*\{[^{}]*\})\s*of(?![\w.])\s*${operand}`), `$1${OF_TIMES}`);
+    }
     // 0.67 to 0.71, 3 to 5: a range between two numbers (x to the n is a power, above; a to b stays three letters)
     t = t.replace(/(?<![\w.])(\d+(?:\.\d+)?%?)\s+to\s+(?=-?\.?\d)/gi, '$1‥');
     // between two operands only, so a name like `times` or `plus` alone stays a name
-    const between = (words) => new RegExp(String.raw`(?<=[\w.′)\]}]\s+)${W(words)}(?=\s+[\w.(\[{-])`, 'gi');
+    const between = (words) => rx(String.raw`(?<=[\w.′)\]}]\s+)${W(words)}(?=\s+[\w.(\[{-])`);
     for (const [words, symbol] of [['divided by', '/'], ['over', '/'], ['multiplied by', '*'], ['times', '*'], ['plus', '+'], ['minus', '-'], ['modulo', 'mod'],
         ['given', '∣']]) {   // P(A given B), as speech says it: the same ∣ as \mid
-        t = t.replace(between(words), ` ${symbol} `);
+        if (has(words)) t = t.replace(between(words), ` ${symbol} `);
     }
     return t;
 }

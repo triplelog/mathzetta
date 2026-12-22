@@ -32,10 +32,11 @@
  *   means "or" — unless an even number of bars remain, in which case it
  *   starts another absolute value: |a||b| = |a|·|b|, a|b = a or b.
  *
- *   `!` is a factorial after an operand and logical not before one.
+ *   `!` is a factorial after an operand and logical not before one, where it binds tightly: !a = b is (!a) = b.
+ *   The word `not` takes the comparison after it, as SQL and Python do: not a > b is not (a > b).
  */
 
-import { PARSE_PRECEDENCE, RIGHT_ASSOCIATIVE, OPENERS, CLOSERS, isNumber, isOperatorWord, PAREN_TIMES, SQUARE_TIMES, PAREN_POWER, SQUARE_POWER, SET_OPEN, NORM_BAR, BLANK } from './vocabulary.js';
+import { PARSE_PRECEDENCE, RIGHT_ASSOCIATIVE, OPENERS, CLOSERS, isNumber, isOperatorWord, PAREN_TIMES, SQUARE_TIMES, PAREN_POWER, SQUARE_POWER, SET_OPEN, NORM_BAR, BLANK, EXP_CALL, REMAINDER, FLOOR_DIVIDE, OF_TIMES, NOT_WORD } from './vocabulary.js';
 import { isCustomFunction, CUSTOM_PREFIX, operator } from '../operators.js';
 import { tokenize } from './tokenize.js';
 import { FUNCTION_LETTERS } from './words.js';
@@ -47,7 +48,7 @@ const NOT = 85;             // logical not
 const FUNCTION = 100;
 
 /** `%` between operands: the programming remainder, which binds like * and /. */
-const PERCENT_MOD = '%mod';
+const PERCENT_MOD = REMAINDER;
 
 /** A differential as the tokenizer leaves it (the cleaner marked it ⅆ): dx, dθ. */
 const DIFFERENTIAL_TOKEN = /^d[A-Za-z\u0370-\u03FF]$/;
@@ -106,7 +107,7 @@ class Parser {
         if (!this.tokens.length) throw new Error('Empty expression');
         this.parseExpression(0);
         const t = this.peek();
-        if (t !== undefined) throw new Error(isCloser(t) ? `Unmatched '${t}'` : `Unexpected '${t}'`);
+        if (t !== undefined) throw new Error(isCloser(t) ? `Unmatched '${t}'` : `Unexpected '${t === NOT_WORD ? 'not' : t}'`);
         return this.out;
     }
 
@@ -149,6 +150,13 @@ class Parser {
         if (t === PERCENT_MOD) {
             return { lbp: IMPLICIT, run: () => { this.next(); this.parseExpression(IMPLICIT); this.emit('mod'); } };
         }
+        if (t === FLOOR_DIVIDE) {   // a//b is ⌊a/b⌋
+            return { lbp: IMPLICIT, run: () => { this.next(); this.parseExpression(IMPLICIT); this.emit('/', 'floor'); } };
+        }
+        if (t === OF_TIMES) {
+            const lbp = PARSE_PRECEDENCE[OF_TIMES];
+            return { lbp, run: () => { this.next(); this.parseExpression(lbp); this.emit('*'); } };
+        }
         if (t === 'pmod') return { lbp: PARSE_PRECEDENCE.pmod, run: () => { this.next(); this.parseScript(); this.emit('pmod'); } };
         if (t === '?:') return { lbp: 10, run: () => { throw new Error("Unmatched ':'"); } };
         if (t === '!') return { lbp: 90, run: () => { this.next(); this.emit('!'); } };
@@ -158,7 +166,7 @@ class Parser {
         }
         const prec = PARSE_PRECEDENCE[t];
         if (t === '=' && prec !== undefined) return { lbp: prec, run: () => this.equals(prec) };
-        if (prec !== undefined && !isFunction(t) && t !== '\\not' && !(t in TWO_GROUPS)) {
+        if (prec !== undefined && !isFunction(t) && t !== '\\not' && t !== NOT_WORD && !(t in TWO_GROUPS)) {
             const rbp = RIGHT_ASSOCIATIVE.has(t) ? prec - 1 : prec;
             return {
                 lbp: prec,
@@ -219,7 +227,8 @@ class Parser {
         if (bar === NORM_BAR) remaining = this.normBarsAhead();
         else for (let i = this.pos; i < this.tokens.length; i++) if (this.tokens[i] === bar) remaining++;
         const double = bar === '|' && this.peek(1) === '|';
-        if (remaining % 2 === 0 && !double && this.startsOperand(this.peek(1))) {
+        // (a sign too, 2|-3|: `a or -b` leaves one bar, and so an odd number)
+        if (remaining % 2 === 0 && !double && (this.startsOperand(this.peek(1)) || this.peek(1) === '-')) {
             return this.implicit(bar, false);   // |a||b|: a second absolute value
         }
         if (bar === NORM_BAR) {
@@ -331,16 +340,22 @@ class Parser {
             this.parseExpression(NOT);
             return this.emit('\\not');
         }
+        if (t === NOT_WORD) {
+            this.parseExpression(PARSE_PRECEDENCE[NOT_WORD]);
+            return this.emit('\\not');
+        }
         if (t in TWO_GROUPS) {
             this.parseScript();
             this.parseScript();
             return this.emit(TWO_GROUPS[t]);
         }
         if (t === 'log') return this.logarithm();
+        if (t === EXP_CALL) return this.exponential();
         if (t === 'lim' && after === '_') return this.limit();
         if ((t === '\\sumidx' || t === '\\prodidx') && after === '_') return this.bigOperator(t);
         if (isFunction(t)) return this.functionCall(t);
         if (t === PERCENT_MOD) throw new Error("'%' is missing an operand");
+        if (t === FLOOR_DIVIDE) throw new Error("'//' is missing an operand");
         if (isCloser(t) || isOperatorWord(t)) {
             throw new Error(`'${t}' is missing an operand`);
         }
@@ -421,7 +436,7 @@ class Parser {
         return -1;
     }
 
-    /** log_b x, log_b(x), log x (base e). */
+    /** log_b x, log_b(x), log x (base e); log^2 x is (log x)^2, as sin^2 x is. */
     logarithm() {
         if (this.peek() === '_') {
             this.next();
@@ -429,8 +444,26 @@ class Parser {
         } else {
             this.emit('e');
         }
+        const power = this.powerOnName();
         this.argument();
         this.emit('log');
+        if (power) this.emit(...power, '^');
+    }
+
+    /** exp(x) where a power or a ! follows: e^x, whole, before the power is read. */
+    exponential() {
+        this.emit('e');
+        this.argument();
+        this.emit('^');
+    }
+
+    /** The ^2 of sin^2 x, taken off the output to be put after the call; null when there is none. */
+    powerOnName() {
+        if (this.peek() !== '^') return null;
+        this.next();
+        const start = this.out.length;
+        this.parseScript();
+        return this.out.splice(start);
     }
 
     /**
@@ -469,13 +502,7 @@ class Parser {
     /** sin x, sin(x), sin^2 x, max(1, 2), \:f(x, y), random(). */
     functionCall(name) {
         if (this.peek() === undefined) return this.emit(name);
-        let power = null;
-        if (this.peek() === '^') {
-            this.next();
-            const start = this.out.length;
-            this.parseScript();
-            power = this.out.splice(start);
-        }
+        const power = this.powerOnName();
         // A function of no arguments (random) only takes brackets, never a bare argument.
         if (operator(name)?.arity === 0 && !isOpener(this.peek())) return this.emit(name);
         this.argument();

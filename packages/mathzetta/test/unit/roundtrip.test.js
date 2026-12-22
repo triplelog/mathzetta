@@ -40,8 +40,9 @@ const KNOWN = [
     [['fixed(x, y)'], ['sql', 'glsl'],
         'read back as round(x, y): with a digit count that is not a whole number, fixed takes its whole part and round does not; GLSL (no text) has to ignore a non-literal count'],
     [['\\sin\\theta', 'r\\cos\\theta', '1 + \\tan^2\\theta = \\sec^2\\theta', '\\theta = \\tan^{-1}\\left(\\frac{y}{x}\\right)',
-        '\\theta = \\arctan(y/x)', '\\alpha', 'ε^21', '\\Pi*\\gamma', '\\Delta x', '\\frac{\\Delta y}{\\Delta x}', 'L(\\gamma)'], ['glsl'],
+        '\\theta = \\arctan(y/x)', '\\alpha', 'ε^21', '\\Pi*\\gamma', '\\Delta x', '\\frac{\\Delta y}{\\Delta x}', 'L(\\gamma)', '2\\alpha', 'p\\sin\\theta'], ['glsl'],
         'GLSL names have no Greek letters: θ is written theta, Δx delta_x — another variable when read back'],
+    [['floor(log10(1000))'], ['glsl'], 'GLSL has no log10: log(1000.0) / log(10.0) is a hair under 3, so its floor is 2'],
     [['∞', 'Infinity + NaN'], ['sql'], "PostgreSQL's ∞ is the string 'Infinity'"],
     [['\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}', '\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}'], ['sql'],
         'a matrix as a PostgreSQL array is written but not read back (a GLSL mat2 is read back since 2026-11-22)'],
@@ -67,7 +68,7 @@ for (const file of readdirSync(DIR).filter((f) => f.endsWith('.tsv'))) {
 }
 
 const VALUES = [0.7, 1.3, 2.1, 0.4, 1.9, 3.2, 0.6, 2.5];
-const CONSTANTS = new Set(['pi', 'e', 'tau', 'true', 'false', 'null', 'undefined']);
+const CONSTANTS = new Set(['pi', 'π', 'e', 'tau', 'τ', 'true', 'false', 'null', 'undefined']);
 /** One value read two ways: lists entry by entry, a true or false as 1 or 0 (code has no booleans), numbers within 1e-9. */
 const same = (a, b) => {
     if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => same(v, b[i]));

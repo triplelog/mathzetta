@@ -52,7 +52,8 @@ Rebuild after changing `src/`: the website's pages, tabc/sqldn and `npm test` (p
   operator-table API), `evaluate`, `calculate`, `display` (LaTeX, MathML, text, convert/toUnified), `speech`, `code` (JavaScript,
   Python, SQL, spreadsheets), `glsl` (and filter shaders), `formulas` (strToFunction/strToSQL/strToExcel), `security` (untrusted
   input and the limits), `agreement` (engines that must give one value), `roundtrip`, `operators` (every operator in every
-  format), `bindings`, `python` (runs python3), `package` (the build). Shared helpers (`quick`, SQLite) are in `test/helpers.js`.
+  format), `bindings`, `python` (runs python3), `package` (the build). Shared helpers (`quick`, SQLite) are in `test/helpers.js`; a time limit is in
+  processor time (`within`), never the clock's, so a busy machine fails nothing.
 - `test/cases/` — the table tests, one file per subject:
   `reading.tsv` (how input is read: text, LaTeX, unicode, names), `code-spellings.tsv` (spreadsheets, SQL, numpy, SymPy, GLSL),
   `english.tsv` (plain English), `ambiguity.tsv` (input with two readings: the rows of docs/how-it-works.md's "Ambiguous math" — change both together), `precedence.tsv`, `every-output.tsv` (237 inputs through JavaScript, LaTeX, MathML, SQL,
@@ -71,7 +72,10 @@ Rebuild after changing `src/`: the website's pages, tabc/sqldn and `npm test` (p
   its `TRIGGER` words (most input has none; the phase was two thirds of parse time) — a new phrase needs a trigger word,
   and goes in `PHRASES`, which parse.test.js checks against `TRIGGER`. It reads comparisons (`x is at least 3`), ranges (`x is between 3 and 5`, `exclusive`, `strictly`), properties (`n is even`, `x is a whole number`, `n is divisible by 3`), and the words `toSpeech` uses, so speech reads back (parse.test.js checks it). Operator words (plus, times…) only between operands.
 - A chain of comparisons `3 < x < 7` keeps its written postfix (`3 x < 7 <`); `expandChain()` in common.js turns it into
-  `(3 < x) & (x < 7)` for evaluate, calculate and the code outputs that don't chain (JS, SymPy, SQL, Excel, GLSL).
+  `(3 < x) & (x < 7)` for evaluate, calculate and the code outputs that don't chain (JS, numpy, SymPy, SQL, Excel, GLSL). `=` or `≠` with a truth
+  value on its right (`(1<2) = (2<3)`, `a < b = true`) is a comparison of the two, not a chain, in all of them.
+- A numeric answer is exact in `calculate` only through `recognize(first, second)`: two estimates from different points, on a
+  fraction too simple to be chance. Never call it with one estimate; `≈` is always allowed.
 - `src/python-function.js` — toPythonFunction, checkGeneratedPython (the whitelist), Python templates with `# mathzetta:` slots; `tools/python-template.js` is the `mathzetta-python` command; `examples/python/logistic.py` and `test/fixtures/python/` are run by test/unit/python.test.js when python3 (and numpy) are there. `preparePythonTemplate` is what a form needs (every slot's error, latex, tree, never throws); ../pyslots is the web page built on it, with the matplotlib chart examples over baseball data.
 - The web site (mathzetta.com: home, API page with live examples of every export, CDN picker, postfix quiz, playground,
   operators, test runner) is the private repository mathzetta-website. A new export or option also gets an entry in its
@@ -102,9 +106,9 @@ Rebuild after changing `src/`: the website's pages, tabc/sqldn and `npm test` (p
   or tree are escaped in MathML and LaTeX; `filterShader` takes only GLSL identifiers for uniforms and pictures.
 - **Nothing runs for long or grows without bound** (the "limits: …" suites in test/unit/security.test.js): `parse` reads at most
   5000 characters (`maxLength`), trees are at most 1000 levels (`MAX_DEPTH`, src/tree.js), `evaluate` and
-  `calculate` have a step budget (5,000,000 nodes per call, nested calls share it), perm/comb stop at ∞, a
+  `calculate` have a step budget (5,000,000 nodes per call, nested calls share it), a sum of fractions goes on in doubles once its denominator is past 2048 bits, perm/comb stop at ∞, a
   cleaning phase that grows past 100k characters and an output past a million (`guardLength`) are refused, a
-  filter pass has at most 24 neighborhood calls, `§` is refused outside quoted strings (it marks protected names; in a string it is held as U+E000 until the strings are back), at most 100 `\int` are
+  filter pass has at most 24 neighborhood calls, a shader nests at most 500 levels, `§` is refused outside quoted strings (it marks protected names; in a string it is held as U+E000 until the strings are back), at most 100 `\int` are
   read, `calculate` charges big-number gcds to its step budget and caps decimal places at 10,000, and generated
   JS factorial/perm/comb stop where a double reaches ∞ (test/unit/security.test.js has these and the checker holes). A regex that starts with an operand anchors it to the start of
   a word (english.js), or a long word makes it quadratic. Generated JS sum loops cap each loop at a million but

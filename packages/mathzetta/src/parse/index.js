@@ -11,7 +11,7 @@
 
 import { clean as cleanText } from './clean/index.js';
 import { casesToTernary, evaluationBarsLatex, setBuilder } from './clean/latex.js';
-import { isOperatorWord, WRITTEN_TIMES, WRITTEN_POWERS, SET_OPEN } from './vocabulary.js';
+import { isOperatorWord, WRITTEN_TIMES, WRITTEN_POWERS, SET_OPEN, EXP_CALL, REMAINDER, FLOOR_DIVIDE, OF_TIMES, NOT_WORD } from './vocabulary.js';
 import { restoreStrings, swapInStrings } from './clean/strings.js';
 import { tokenize, PROTECTED } from './tokenize.js';
 import { toRawPostfix } from './parser.js';
@@ -22,10 +22,13 @@ import { toPostfix, fromPostfix, walk } from '../tree.js';
 /** § typed inside a quoted string, until the strings are put back (a private-use character). */
 const IN_STRING = '\uE000';
 
-/** The cleaner's · and × (WRITTEN_TIMES) shown as the * they stand for, in the stages a caller sees. */
-const TIMES_MARKS = new RegExp(`[${Object.keys(WRITTEN_TIMES).join('')}]`, 'g');
-const POWER_MARKS = new RegExp(`[${Object.keys(WRITTEN_POWERS).join('')}]`, 'g');
-const plainTimes = (text) => text.replace(TIMES_MARKS, '*').replace(POWER_MARKS, '^').replaceAll(SET_OPEN, '');
+/** The cleaner's marks (· and × as WRITTEN_TIMES, the word not …) shown as what they stand for, in the stages a caller sees. */
+const MARKS = new Map([
+    ...Object.keys(WRITTEN_TIMES).map((mark) => [mark, '*']), ...Object.keys(WRITTEN_POWERS).map((mark) => [mark, '^']),
+    [SET_OPEN, ''], [EXP_CALL, 'exp'], [REMAINDER, '\\mod'], [FLOOR_DIVIDE, '//'], [OF_TIMES, '*'], [NOT_WORD, '\\not'],
+]);
+const ANY_MARK = new RegExp(`[${[...MARKS.keys()].join('')}]`, 'g');
+const plainTimes = (text) => text.replace(ANY_MARK, (mark) => MARKS.get(mark));
 
 /**
  * Names that must stay whole: the ones the caller lists, and the ones the
@@ -68,6 +71,9 @@ function protectNames(text, names = [], values = []) {
     return { text, protectedNames };
 }
 
+/** TeX that defines something rather than writing it. */
+const DEFINES = /\\(?:(?:re)?newcommand|providecommand|(?:re)?newenvironment|DeclareMathOperator|[egx]?def|let|newtheorem)(?![A-Za-z])/;
+
 const isFunctionWord = (name) => /^[a-z][a-z0-9]*$/.test(name) && isOperatorWord(name);
 
 /**
@@ -78,6 +84,8 @@ const isFunctionWord = (name) => /^[a-z][a-z0-9]*$/.test(name) && isOperatorWord
 function beforeProtecting(text) {
     // no LaTeX, but maybe a bar written plainly: [x^2]_0^1
     if (!text.includes('\\')) return /[\]|]\s*_/.test(text) ? evaluationBarsLatex(text) : text;
+    const defines = DEFINES.exec(text);
+    if (defines) throw new Error(`${defines[0]} defines a command, and MathZetta reads one expression: write out what the command stands for`);
     text = casesToTernary(text);
     text = latexNotation(text);
     return text.replace(/\{\}\^\{([^{}]*)\}\s*\\mathrm\{P\}\s*_\{([^{}]*)\}/g, '\\perm($1,$2)');
@@ -102,6 +110,7 @@ function latexNotation(text) {
     text = text.replace(/\\(?:emptyset|varnothing)(?![A-Za-z])/g, '\\{\\}');
     // 0.67\text{–}0.71, 3\text{ to }5, 2\textendash 4: a range (a bare dash between numbers is a minus)
     text = text.replace(/(?<=[\d)}%])\s*(?:\\text\s*\{\s*(?:–|—|--?|to)\s*\}|\\text(?:en|em)dash(?![A-Za-z]))\s*(?=[\d.(\\+-])/g, '‥');
+    text = text.replace(/(?<=%\s*|\\frac\s*\{[^{}]*\}\s*\{[^{}]*\}\s*)\\text\s*\{\s*of\s*\}/g, ' of ');   // 20\% \text{ of } 50: the word, not a name
     text = setsOfOne(text);
     // (f \circ g)(x): f of g of x, as far as the brackets go
     text = text.replace(/\(\s*([A-Za-z])\s*\\circ\s*([A-Za-z])\s*\)\s*\(([^()]*)\)/g, '$1($2($3))');

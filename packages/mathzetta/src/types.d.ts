@@ -76,6 +76,8 @@ export const CUSTOM_PREFIX: string;
 export const NOTATION: Record<string, [number, string]>;
 /** The brackets a product was written with, P(c_i) or E[X] (node.written '()' or '[]'): ['(', ')'], or null. */
 export function writtenBrackets(node: Node): [string, string] | null;
+/** Is a power written on this product as it stands, P(c_i)^2? Otherwise the product needs brackets: (x(y/2))^2, since x(y/2)^2 is x · (y/2)². */
+export function raisedAsWritten(node: Node): boolean;
 /** \\max and \\min as names (the max of \\max_{a ∈ A} Q): { '\\max': 'max', '\\min': 'min' }. */
 export const OPERATOR_NAMES: Record<string, string>;
 /** The symbol standing for the missing side of a relation (≤ 4 is `\\blank 4 ≤`); drawn as nothing. */

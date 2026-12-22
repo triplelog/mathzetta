@@ -55,10 +55,24 @@ const LIMITS = {
 
 // the work of the calculate() call in progress: every calc() is a step (nested calls share it)
 let steps = 0;
+let stepLimit = LIMITS.steps;   // lower while an answer is being checked: see withinSteps()
 /** Work that isn't a node: a factorial's multiplications, a matrix product's entries. */
 function charge(work) {
     steps += work;
-    if (steps > LIMITS.steps) throw new UnknownError('too much to work out');
+    if (steps > stepLimit) throw new UnknownError('too much to work out');
+}
+/** work() with half of the steps that are left; null when they run out, and the other half is still there. */
+function withinSteps(work) {
+    const outer = stepLimit;
+    stepLimit = steps + (outer - steps) / 2;
+    try {
+        return work();
+    } catch (e) {
+        if (steps <= stepLimit) throw e;
+        return null;
+    } finally {
+        stepLimit = outer;
+    }
 }
 /** Multiplying `count` numbers into one of `bits` bits costs about count × its length in words. */
 const chargeProduct = (count, bits) => charge((Number(count) * (bits / 64)) / 128);
@@ -85,7 +99,7 @@ function Q(n, d = 1n) {
     if (d > BIG && (n > BIG || -n > BIG)) {   // gcd(n, 1) is one step; it is the smaller of the two that costs
         const words = Math.min(n.toString(16).length - (n < 0n ? 1 : 0), d.toString(16).length) / 16;
         steps += 1 + (words * words) / 2;
-        if (steps > LIMITS.steps) throw new UnknownError('too much to work out');
+        if (steps > stepLimit) throw new UnknownError('too much to work out');
     }
     const g = bgcd(n, d) || 1n;
     return { n: n / g, d: d / g };
@@ -104,6 +118,7 @@ function qToFloat(q) {
     const ln = bitLength(q.n);
     const ld = bitLength(q.d);
     if (ln < 1000 && ld < 1000) return Number(q.n) / Number(q.d);
+    charge((ln + ld) / 128);
     const shift = BigInt(Math.max(ln, ld) - 1000);
     const d = q.d >> shift;
     return d === 0n ? (q.n < 0n ? -Infinity : Infinity) : Number(q.n >> shift) / Number(d);
@@ -994,7 +1009,14 @@ const TWO = {
     '±': (a, b) => group([add(a, b), sub(a, b)], 'pm'),
     mod: each2(modV),
     log: each2(log),
-    root: each2((n, x) => pow(x, div(rat(1), n))),
+    // an odd root of a negative number is real, also where it has no exact form: cbrt(-π) = -cbrt(π)
+    root: each2((n, x) => {
+        const index = wholeOf(n);
+        const odd = index !== null && index % 2n !== 0n;
+        return odd && isX(x) && !isRat(x) && num(x) < 0 ? neg(pow(neg(x), div(rat(1), n)))
+            : odd && typeof x === 'number' && x < 0 ? -((-x) ** (1 / Number(index)))
+                : pow(x, div(rat(1), n));
+    }),
     atan2: (y, x) => Math.atan2(num(y), num(x)),
     round: roundV,
     fixed: fixedV,
@@ -1055,7 +1077,7 @@ function membershipExact(node, v) {
 }
 
 function calc(node, env) {
-    if (++steps > LIMITS.steps) throw new UnknownError('too much to work out');
+    if (++steps > stepLimit) throw new UnknownError('too much to work out');
     switch (node.type) {
         case 'number': return X(decimalToQ(node.value));
         case 'string': return str(node.value.slice(1, -1));
@@ -1131,26 +1153,29 @@ function delegate(node, env) {
 
 // ---- numeric calculus -----------------------------------------------------------------------
 
-/** body as a function of one variable, in doubles; NaN where it is undefined. */
 /**
  * The names an enclosing ∫, ∑, lim or d/dx is varying, kept on the environment beside the values. A plain
  * d/dx x³ is worked out only where x varies like this: a value the caller fixed (`{ x: 2 }`, a Markdown
  * `$x = 2$`) makes x a constant, and a derivative at a point is written der(f, x = 2).
  */
 const BOUND = Symbol('bound');
+/** Set where an answer is one sample of an ∫, a limit … around it: a double is all that is asked for. */
+const SAMPLED = Symbol('sampled');
 const bind = (env, name, value) => ({ ...env, [name]: value, [BOUND]: new Set([...(env[BOUND] ?? []), name]) });
 
+/** body as a function of one variable, in doubles; NaN where it is undefined. */
 function asFunction(body, name, env) {
-    return (t) => {
+    const bound = { ...bind(env, name, 0), [SAMPLED]: true };
+    const f = (t) => {
         try {
-            const r = num(calc(body, bind(env, name, t)));
-            return r;
+            return num(calc(body, { ...bound, [name]: t }));
         } catch (e) {
             if (e instanceof MathError) return NaN;
-            if (e instanceof TooSmallError) return 0;   // e^-x far out: a sample, not the answer, so 0 is right
+            if (e instanceof TooSmallError) { f.tooSmall = true; return 0; }   // e^-x far out: a sample, not the answer, so 0 is right
             throw e;
         }
     };
+    return f;
 }
 
 const variableName = (node) => (node.type === 'symbol' ? node.value : null);
@@ -1176,32 +1201,49 @@ function derivative(node, env) {
 /** The slope of body, as a function of `name`, at x. */
 function slope(body, name, x, env) {
     const f = asFunction(body, name, env);
-    if (!Number.isFinite(f(x))) throw new MathError('undefined');
-    const small = 1e-6 * Math.max(1, Math.abs(x));
-    const right = (f(x + small) - f(x)) / small;
-    const left = (f(x) - f(x - small)) / small;
-    if (!Number.isFinite(right) || !Number.isFinite(left) || Math.abs(right - left) > 1e-3 * Math.max(1, Math.abs(right))) {
-        throw new MathError('not differentiable here');
-    }
-    let h = 0.1 * Math.max(1, Math.abs(x));
+    const at = f(x);
+    if (!Number.isFinite(at)) throw new MathError('undefined');
+    // the slopes on the two sides agree, or there is none (|x| at 0). A step of 10⁻⁶ can be a large
+    // part of x itself (ln x at 0.001), or of a wave (sin 50x at 20), so a disagreement is looked at again closer in
+    const sides = (step) => {
+        const right = (f(x + step) - at) / step;
+        const left = (at - f(x - step)) / step;
+        const agree = Number.isFinite(right) && Number.isFinite(left) && Math.abs(right - left) <= 1e-3 * Math.max(1, Math.abs(right));
+        return agree ? (right + left) / 2 : null;
+    };
+    const size = Math.max(1, Math.abs(x));
+    let near = sides(1e-6 * size);
+    for (const step of [1e-6, 1e-8, 1e-10]) near ??= x === 0 ? null : sides(step * Math.abs(x));
+    if (near === null) throw new MathError('not differentiable here');
+    // the first step is one that already sees that slope: 0.1 is a whole wave of sin(50x)
+    const central = (h) => (f(x + h) - f(x - h)) / (2 * h);
+    let h = 0.1 * size;
+    for (let i = 0; i < 40 && !(Math.abs(central(h) - near) <= 0.05 * Math.max(1e-3, Math.abs(near))); i++) h /= 2;
+    const first = ridders(central, h);
+    if (!Number.isFinite(first.value) || !(first.error <= 0.01 * Math.max(1e-3, Math.abs(first.value)))) throw new MathError('not differentiable here');
+    if (env[SAMPLED]) return first.value;
+    return recognize(first, ridders(central, h * OTHER_STEP), (Math.abs(f(x + h)) + Math.abs(f(x - h))) / h);
+}
+
+/** Ridders' extrapolation of a central difference to a step of 0. */
+function ridders(central, h) {
     const CON = 1.4;
-    const table = [[(f(x + h) - f(x - h)) / (2 * h)]];
-    let best = table[0][0];
-    let err = Infinity;
+    const table = [[central(h)]];
+    let value = table[0][0];
+    let error = Infinity;
     for (let i = 1; i < 12; i++) {
         h /= CON;
-        table[i] = [(f(x + h) - f(x - h)) / (2 * h)];
+        table[i] = [central(h)];
         let fac = CON * CON;
         for (let j = 1; j <= i; j++) {
             table[i][j] = (table[i][j - 1] * fac - table[i - 1][j - 1]) / (fac - 1);
             fac *= CON * CON;
             const e = Math.max(Math.abs(table[i][j] - table[i][j - 1]), Math.abs(table[i][j] - table[i - 1][j - 1]));
-            if (e <= err) { err = e; best = table[i][j]; }
+            if (e <= error) { error = e; value = table[i][j]; }
         }
-        if (Math.abs(table[i][i] - table[i - 1][i - 1]) >= 2 * err) break;
+        if (Math.abs(table[i][i] - table[i - 1][i - 1]) >= 2 * error) break;
     }
-    if (!Number.isFinite(best)) throw new MathError('not differentiable here');
-    return recognize(best, err);
+    return { value, error };
 }
 
 /** The integral's variable and limits from int(f), int(f, x), int(f, a, b), int(f, x, a, b). */
@@ -1220,43 +1262,98 @@ function integral(args, env) {
     let sign = 1;
     if (a > b) { [a, b] = [b, a]; sign = -1; }
     const g = asFunction(f, name, env);
-    const { value, error } = integrate(g, a, b);
-    return recognize(sign * value, error);
+    if (env[SAMPLED]) return sign * integrate(g, a, b, 0).value;
+    let first = integrate(g, a, b, 0);
+    // then cut up in different places until two answers in a row agree: a peak that one set of points steps over
+    // is found by the next. ∫∫∫ can leave no time for that: then the answer is a double, not checked, never "exact"
+    const unchecked = first;
+    const checked = withinSteps(() => {
+        for (const cuts of [1, 3, 7, 15]) {
+            const second = integrate(g, a, b, cuts);
+            const { size } = second;
+            // every value too small for a double (e^(-x²) from 1000 to 2000): about 0, once a closer look finds no more
+            const nothing = size === 0 && g.tooSmall;
+            if (nothing ? cuts > 7 : Math.abs(first.value - second.value) <= 1e-5 * size) {
+                if (nothing) return 0;
+                const [best, other] = first.error < second.error ? [first, second] : [second, first];
+                return recognize({ ...best, value: sign * best.value }, { ...other, value: sign * other.value }, size);
+            }
+            first = second;
+        }
+        throw new MathError('the integral does not converge');
+    });
+    return checked ?? knownDigits(sign * unchecked.value, unchecked.error);
 }
 
-function integrate(f, a, b) {
-    if (a === -Infinity && b === Infinity) {
-        const left = integrate(f, -Infinity, 0);
-        const right = integrate(f, 0, Infinity);
-        return { value: left.value + right.value, error: left.error + right.error };
+/** Answers added up: { value, error, size }, size being the integral of |f|. */
+const together = (parts) => parts.reduce((s, p) => ({ value: s.value + p.value, error: s.error + p.error, size: s.size + p.size }));
+
+/** ∫ of f over [a, b], an end may be ±∞, with the range cut in `cuts` places. */
+function integrate(f, a, b, cuts) {
+    if (a === -Infinity && b === Infinity) return together([integrate(f, a, 0, cuts), integrate(f, 0, b, cuts)]);
+    let F = f;
+    let [lo, hi] = [a, b];
+    const endless = a === -Infinity || b === Infinity;
+    if (endless) {
+        [lo, hi] = [0, 1];
+        F = b === Infinity ? (u) => f(a + u / (1 - u)) / ((1 - u) * (1 - u)) : (u) => f(b - u / (1 - u)) / ((1 - u) * (1 - u));
     }
-    if (b === Infinity) return pieces((u) => f(a + u / (1 - u)) / ((1 - u) * (1 - u)), 0, 1);
-    if (a === -Infinity) return pieces((u) => f(b - u / (1 - u)) / ((1 - u) * (1 - u)), 0, 1);
-    return pieces(f, a, b);
+    const ends = [lo, ...Array.from({ length: cuts }, (_, k) => lo + ((hi - lo) * (k + 0.3178372451957823)) / cuts), hi];
+    return together(ends.slice(1).map((end, k) => (cuts ? withPeaks(F, ends[k], end, { endless, climb: cuts > 1 }) : pieces(F, ends[k], end))));
+}
+
+/**
+ * pieces(), and a look between its points: where a scan of [a, b] meets a value far above any of them (a bell
+ * curve 1 wide in a range of 1000), the range is cut there.
+ */
+function withPeaks(f, a, b, { endless, climb }, depth = 0) {
+    const found = pieces(f, a, b);
+    if (depth >= 5) return found;
+    let top = 0;
+    let at = a;
+    const look = (x) => {
+        const y = Math.abs(f(x));
+        if (y > top && y < Infinity && x > a && x < b) { top = y; at = x; }
+    };
+    for (let i = 0; i < 200; i++) {
+        const part = (0.5 + i * 0.6180339887498949) % 1;
+        look(a + (b - a) * part);
+        if (endless) look(1 - 2 ** (-20 * part));   // x = 1 … a million, evenly by size
+    }
+    if (climb && top > 0) {   // from the edge of a peak to the top of it
+        for (let reach = Math.min((b - a) / 100, endless ? (1 - at) / 10 : Infinity), k = 0; k < 3; k++, reach /= 10) {
+            const from = at;
+            for (let i = -15; i <= 15; i++) look(from + (reach * i) / 10);
+        }
+    }
+    if (top <= 2 * found.top) return found;
+    return together([withPeaks(f, a, at, { endless, climb }, depth + 1), withPeaks(f, at, b, { endless, climb }, depth + 1)]);
 }
 
 /**
  * Tanh-sinh over [a, b], halving the interval where it doesn't settle: a kink inside (|x| at 0) or many
- * oscillations (cos x over [0, 1000]) are smooth enough piece by piece. At most 2¹⁰ pieces; the step budget
- * still bounds the work.
+ * oscillations (cos x over [0, 1000]) are smooth enough piece by piece. At most 2000 pieces, and
+ * the step budget still bounds the work.
  */
-function pieces(f, a, b, depth = 0) {
+function pieces(f, a, b, depth = 0, whole = 0, count = { left: 2000 }) {
+    if (count.left-- === 0) throw new MathError('the integral does not converge');
     try {
-        return tanhSinh(f, a, b);
+        return tanhSinh(f, a, b, whole);
     } catch (e) {
-        if (!(e instanceof MathError) || e.message !== 'the integral does not converge' || depth >= 10) throw e;
+        if (!(e instanceof MathError) || e.message !== 'the integral does not converge' || depth >= 20) throw e;
+        whole = Math.max(whole, e.size);   // a piece is accurate enough when its error is small beside the whole
     }
     const m = (a + b) / 2;
-    const left = pieces(f, a, m, depth + 1);
-    const right = pieces(f, m, b, depth + 1);
-    return { value: left.value + right.value, error: left.error + right.error };
+    const left = pieces(f, a, m, depth + 1, whole, count);
+    const right = pieces(f, m, b, depth + 1, whole, count);
+    return { ...together([left, right]), top: Math.max(left.top, right.top) };
 }
 
 /**
  * Tanh-sinh (double exponential) quadrature: handles endpoint singularities
  * like 1/√x, and notices integrals that blow up at an end (1/x on [0, 1]).
  */
-function tanhSinh(f, a, b) {
+function tanhSinh(f, a, b, whole) {
     const halfWidth = (b - a) / 2;
     const T = 4;
     let h = 1;
@@ -1264,6 +1361,8 @@ function tanhSinh(f, a, b) {
     let estimate = NaN;
     let previous = NaN;
     let tail = 0;
+    let top = 0;      // the largest |f| met
+    let all = 0;      // the sum of |f|
     const point = (t) => {
         const s = (Math.PI / 2) * Math.sinh(Math.abs(t));
         const q = Math.exp(-2 * s);
@@ -1278,6 +1377,8 @@ function tanhSinh(f, a, b) {
             throw new MathError('the integral diverges');
         }
         if (Math.abs(t) > T - 0.5) tail = Math.max(tail, Math.abs(w * y));
+        top = Math.max(top, Math.abs(y));
+        all += Math.abs(w * y);
         return w * y;
     };
     sum = point(0);
@@ -1288,13 +1389,16 @@ function tanhSinh(f, a, b) {
         for (let t = h; t <= T; t += 2 * h) sum += point(t) + point(-t);
         previous = estimate;
         estimate = h * sum;
-        const scale = Math.max(1, Math.abs(estimate));
+        // measured against the integral of |f|, not against 1: an answer of 10⁻³⁰ has to settle too
+        const scale = Math.max(whole, h * all);
         if (tail > 1e-8 * scale) throw new MathError('the integral diverges');
         if (level >= 3 && Math.abs(estimate - previous) <= 1e-13 * scale) break;
     }
     const error = Math.abs(estimate - previous);
-    if (!Number.isFinite(estimate) || error > 1e-6 * Math.max(1, Math.abs(estimate))) throw new MathError('the integral does not converge');
-    return { value: estimate, error };
+    if (!Number.isFinite(estimate) || error > 1e-6 * Math.max(whole, h * all)) {
+        throw Object.assign(new MathError('the integral does not converge'), { size: h * all });
+    }
+    return { value: estimate, error, size: h * all, top };
 }
 
 /** lim(f, a), lim(f, x→a), lim(f, x, a), lim(f, x, a, side). */
@@ -1318,10 +1422,11 @@ function limit(args, env) {
 
     let value;
     let error;
+    let again;   // the same limit along other points
     if (!Number.isFinite(a)) {
-        ({ value, error } = approach((h) => g(Math.sign(a) / h)));
+        ({ value, error, again } = approach((h) => g(Math.sign(a) / h)));
     } else if (side) {
-        ({ value, error } = approach((h) => g(a + side * h * Math.max(1, Math.abs(a)))));
+        ({ value, error, again } = approach((h) => g(a + side * h * Math.max(1, Math.abs(a)))));
         // continuous from that side? Then the exact value at the point is the answer: √x at 0⁺ is 0, not 0.0000087
         try {
             const direct = calc(f, bind(env, name, atValue));
@@ -1332,6 +1437,7 @@ function limit(args, env) {
     } else {
         const r = approach((h) => g(a + h * Math.max(1, Math.abs(a))));
         const l = approach((h) => g(a - h * Math.max(1, Math.abs(a))));
+        again = l;
         if (r.value === l.value) ({ value, error } = r);
         else if (Number.isFinite(r.value) && Number.isFinite(l.value)
             && Math.abs(r.value - l.value) <= 1e-6 * Math.max(1, Math.abs(r.value))) {
@@ -1346,8 +1452,12 @@ function limit(args, env) {
             if (!(e instanceof MathError)) throw e;
         }
     }
-    return Number.isFinite(value) ? recognize(value, error) : value;
+    if (!Number.isFinite(value) || env[SAMPLED]) return value;
+    return recognize({ value, error }, again, again.size);
 }
+
+/** A second set of samples is taken this much closer in: no whole number of steps, or of halvings, from the first. */
+const OTHER_STEP = 0.7548776662466927;
 
 /**
  * The value F(h) tends to as h → 0⁺, checked along two sequences of h: one alone, h = 0.1/2ⁱ, can line up
@@ -1355,7 +1465,8 @@ function limit(args, env) {
  */
 function approach(F) {
     const first = approachAlong(F);
-    const second = approachAlong((h) => F(h * 0.7548776662466927));   // an irrational step: no common period with the first
+    const second = approachAlong((h) => F(h * OTHER_STEP));   // an irrational step: no common period with the first
+    first.again = second;
     if (first.value === second.value) return first;
     if (!Number.isFinite(first.value) || !Number.isFinite(second.value)) throw new MathError('the limit does not exist');
     const size = Math.max(1, Math.abs(first.value));
@@ -1378,11 +1489,12 @@ function approachAlong(F) {
         if (Number.isFinite(y)) { hs.push(h); ys.push(y); }
     }
     if (ys.length < 6) throw new MathError('undefined');
+    const size = Math.max(...ys.map(Math.abs));
     // Growing without bound: the steps stay as big as before, or grow.
     const steps = ys.slice(1).map((y, i) => y - ys[i]).slice(-6);
     const same = steps.every((d) => Math.sign(d) === Math.sign(steps[0]) && d !== 0);
     if (same && Math.abs(steps[5]) >= 0.95 * Math.abs(steps[0]) && Math.abs(ys[ys.length - 1]) > 10) {
-        return { value: Math.sign(steps[0]) * Infinity, error: 0 };
+        return { value: Math.sign(steps[0]) * Infinity, error: 0, size: Infinity };
     }
     const extrapolate = (from) => {
         const H = hs.slice(from, from + 8);
@@ -1394,12 +1506,14 @@ function approachAlong(F) {
         }
         return P[0];
     };
-    // Rounding noise grows as h shrinks; use the stretch where extrapolations agree best.
+    // Rounding noise grows as h shrinks; use the stretch where extrapolations agree best: three in a row, since
+    // two can agree by accident (to 10⁻¹⁶ on a value 10⁻⁸ off, in (1 + 1/x)^x)
     let best = null;
-    for (let from = 0; from + 9 <= ys.length; from++) {
-        const x = extrapolate(from);
-        const y = extrapolate(from + 1);
-        const e = Math.abs(x - y);
+    const tries = [];
+    for (let from = 0; from + 8 <= ys.length; from++) tries.push(extrapolate(from));
+    for (let i = 0; i + 1 < tries.length; i++) {
+        const [x, y, z = y] = tries.slice(i, i + 3);
+        const e = Math.max(Math.abs(x - y), Math.abs(y - z));
         if (Number.isFinite(x) && (!best || e < best.error)) best = { value: x, error: e };
     }
     // F(h) ≈ L + c·hᵖ with p not a whole number (√h, ∛h) defeats the extrapolation above; Aitken's Δ² is exact for it
@@ -1414,18 +1528,21 @@ function approachAlong(F) {
     for (let i = 0; i + 3 < ys.length; i++) {
         if (!geometric(i)) continue;
         const x = aitken(i);
-        const e = Math.abs(x - aitken(i + 1));
+        const next = aitken(i + 1);
+        const e = Math.max(Math.abs(x - next), i + 4 < ys.length ? Math.abs(next - aitken(i + 2)) : 0);
         if (Number.isFinite(x) && (!best || e < best.error)) best = { value: x, error: e };
     }
     const last = ys[ys.length - 1];
     const lastStep = Math.abs(last - ys[ys.length - 2]);
     if (!best || best.error > Math.max(lastStep, 1e-6 * Math.max(1, Math.abs(last)))) {
         // Not smooth in h (√h, h·ln h): trust the plain values if they have settled.
-        if (lastStep <= 1e-6 * Math.max(1, Math.abs(last))) return { value: last, error: lastStep * 10 };
+        if (lastStep <= 1e-6 * Math.max(1, Math.abs(last))) return { value: last, error: lastStep * 10, size };
         throw new MathError('the limit could not be found');
     }
-    return best;
+    return { ...best, size };
 }
+
+const LONG_DENOMINATOR = 1n << 2048n;
 
 /** ∑ and ∏ with an index: exact term by term, or numerically for ∑ to ∞. */
 function series(isSum, args, env) {
@@ -1441,12 +1558,21 @@ function series(isSum, args, env) {
     if (endValue === Infinity) {
         if (!isSum) throw new UnknownError('an infinite product');
         const term = asFunction(body, name, env);
-        return infiniteSum(term, Number(start));
+        return infiniteSum(term, Number(start), env);
     }
     const end = whole(endValue, 'a sum');
     if (end - start + 1n > BigInt(LIMITS.terms)) throw new UnknownError('too many terms to add one by one');
     let total = rat(isSum ? 0 : 1);
-    for (let i = start; i <= end; i++) total = step(total, calc(body, bind(env, name, X(Q(i)))));
+    for (let i = start; i <= end; i++) {
+        const term = calc(body, bind(env, name, X(Q(i))));
+        try {
+            total = step(total, term);
+        } catch (e) {
+            if (!(e instanceof TooSmallError && isSum && typeof total === 'number')) throw e;   // 2^-5000 changes no double
+        }
+        // ∑ 1/n to 100000 has a denominator of 43,000 digits: past what anyone is shown, the rest is added in doubles
+        if (isSum && isRat(total) && total.c.d > LONG_DENOMINATOR) total = num(total);
+    }
     return total;
 }
 
@@ -1458,10 +1584,11 @@ function termsStay(term, n0, n) {
 }
 
 /** ∑ from n₀ to ∞: partial sums S(N) at N = 2ᵏ, extrapolated in 1/N. */
-function infiniteSum(term, n0) {
+function infiniteSum(term, n0, env) {
     const Ns = [];
     const Ss = [];
     let s = 0;
+    let size = 0;   // the sum of |term|
     let n = n0;
     for (let k = 4; k <= 17; k++) {
         const N = 2 ** k;
@@ -1469,11 +1596,12 @@ function infiniteSum(term, n0) {
             const t = term(n);
             if (!Number.isFinite(t)) throw new MathError('undefined');
             s += t;
+            size += Math.abs(t);
         }
         Ns.push(N);
         Ss.push(s);
         // already exact in doubles — once the terms are known to shrink: ∑ (-1)ⁿ repeats 0 at every even count
-        if (k >= 6 && Ss[Ss.length - 1] === Ss[Ss.length - 2] && !termsStay(term, n0, n)) return recognize(s, 0);
+        if (k >= 6 && Ss[Ss.length - 1] === Ss[Ss.length - 2] && !termsStay(term, n0, n)) return env[SAMPLED] ? s : recognize({ value: s, error: 0 }, { value: s, error: 0 }, size);
     }
     if (termsStay(term, n0, n)) throw new MathError('the series diverges');
     // Diverging like the harmonic series: S(2N) − S(N) doesn't shrink. Shrinking only a little (∑ 1/n^1.01,
@@ -1496,30 +1624,35 @@ function infiniteSum(term, n0) {
     };
     const a = neville(H, P);
     const b = neville(Ns.slice(-8, -1).map((N) => 1 / N), Q2);
-    return recognize(a, Math.abs(a - b));
+    if (env[SAMPLED]) return a;
+    return recognize({ value: a, error: Math.abs(a - b) }, { value: b, error: Math.abs(a - b) }, size);
 }
 
 /**
- * A numeric answer → exact when it is (within its error) a simple fraction,
- * or one times π, π², e or √2, √3, √5, √6, √7. Otherwise the double.
+ * Two estimates of a number, { value, error } from different samples → exact when they agree on a simple fraction,
+ * or on one times π, π², e or √2, √3, √5, √6, √7. Otherwise the double: "≈ 0.333" is never wrong, "= 1/3" can be.
+ * The fraction has to be simpler than chance allows: every number is close to some fraction with a large enough
+ * denominator, so the wider the error, the smaller the denominators that count.
+ * `size` is the size of what was added up: 0 is recognized beside it (∫ sin x over [-1, 1]), not beside 1 (∫ 10⁻³⁰ dx).
  */
-function recognize(y, error = 0) {
+function recognize(first, second, size = Math.abs(first.value)) {
+    const y = first.value;
     if (!Number.isFinite(y)) return y;
-    const tol = Math.max(1e-10, 4 * error) * Math.max(1, Math.abs(y));
-    if (tol > 1e-6 * Math.max(1, Math.abs(y))) return knownDigits(y, error);
-    // 0 only within the answer's own error: ∫₀^0.00001 x dx is 5·10⁻¹¹, not 0
-    if (Math.abs(y) <= Math.max(4 * error, 1e-15)) return rat(0);
-    if (Math.abs(y) < 1e-10) return y;
+    const error = Math.max(first.error, second.error, Math.abs(y - second.value));
+    if (Math.abs(y) <= Math.max(4 * error, 1e-15 * size)) return error <= 1e-6 * size || y === 0 ? rat(0) : y;
+    const tol = Math.max(1e-12 * Math.abs(y), 4 * error);
+    if (tol > 1e-8 * Math.abs(y)) return knownDigits(y, 2 * error);
     const bases = [
         [rat(1), 1000], [PI, 100], [X(Q1, 2), 100], [E, 100],
         ...[2n, 3n, 5n, 6n, 7n].map((r) => [X(Q1, 0, 0, { n: 2, r }), 100]),
     ];
-    for (const [base, maxDen] of bases) {
+    for (const [base, largest] of bases) {
         const ratio = y / num(base);
-        const f = bestFraction(ratio, maxDen);
-        if (f && Math.abs(Number(f.n) / Number(f.d) - ratio) * num(base) <= tol) return mulX(X(f), base);
+        const closeness = tol / num(base);
+        const f = bestFraction(ratio, Math.min(largest, Math.sqrt(1e-4 / closeness)));
+        if (f && f.n !== 0n && Math.abs(Number(f.n) / Number(f.d) - ratio) <= closeness) return mulX(X(f), base);
     }
-    return y;
+    return knownDigits(y, 2 * error);
 }
 
 /**
@@ -1706,7 +1839,7 @@ function formatBig(v, o) {
  * @throws {UnknownError} when it can't be worked out (an unset variable, ∫ without limits)
  */
 export function calculate(input, scope = {}, options = {}) {
-    if (depth === 0) steps = 0;   // before the scope is read: reading big numbers is charged too
+    if (depth === 0) { steps = 0; stepLimit = LIMITS.steps; }   // before the scope is read: reading big numbers is charged too
     const tree = typeof input === 'string' ? parseTree(input) : asTree(input);
     // ≤ 4, x =: a relation with a side missing has nothing to work out (said in words, before anything is counted)
     walk(tree, (n) => { if (n.type === 'symbol' && n.value === BLANK) throw new Error(`no value for ${BLANK_REFUSED}`); });

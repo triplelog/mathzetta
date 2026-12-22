@@ -79,6 +79,17 @@ export function tokenize(input, mode = 'plain') {
             i += 1;
             continue;
         }
+        // A LaTeX command is read whole, whatever stands before it: 3\vec{v}, and \norm is not \nor with an m
+        if (char === '\\' && input[i - 1] !== '\\' && /[A-Za-z]/.test(input[i + 1] ?? '')) {
+            flush(char);
+            let end = i + 1;
+            while (/[A-Za-z]/.test(input[end + 1] ?? '')) end++;
+            const command = input.slice(i, end + 1);
+            if (isOperatorWord(command)) tokens.push(command);
+            else word = command;
+            i = end;
+            continue;
+        }
         // Letters gather into a run, read as a whole when it ends.
         // atan2, log10: an operator name with digits in it stays whole.
         if (isLetterRun(word) && /[0-9]/.test(char) && isOperatorWord(word + char)) {
@@ -171,7 +182,7 @@ function callOrProduct(word, mode) {
     if (isOperatorWord(word)) return [word];
     const pieces = readWord(word, { mode, followed: true });
     if (pieces.length > 1) return pieces;                             // xsin( → x sin(
-    if (word.length <= 2) return [...word];                           // ab( → a b (
+    if (word.length <= 2) return [word];                              // pi(, mu(: a known name (ab( was split above)
     return [CUSTOM_PREFIX + word];                                    // myFunction(
 }
 

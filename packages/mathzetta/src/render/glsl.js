@@ -32,6 +32,9 @@ import { firstVariable } from '../tree.js';
 import { needsParens, isCustomFunction, CUSTOM_PREFIX } from '../operators.js';
 import { BLANK, BLANK_REFUSED, notationOnly, bracketOp, isMinusOneTimes, smallWhole, customName, expandChain, guardLength, MATRICES, matrixRows, percentDecimal, withIndex, conditionNeedsBrackets , repeatingDecimal, inverseReciprocal, evaluationDifference, setCondition, mixedEquality } from '../common.js';
 
+/** Past this, writing the shader could overflow the stack; browsers stop compiling one long before (ANGLE at 256). */
+const MOST_LEVELS = 500;
+
 /**
  * @param {object} node expression tree
  * @param {object} [options]
@@ -46,14 +49,18 @@ export function toGlsl(node, options = {}) {
     // each node is written once, however often a rule asks for it: a rule that reads its operands, then falls back
     // to another that reads them again, doubled the work at every level (x/y/y/… 25 deep took seconds)
     const written = new Map();
+    let depth = 0;
     const render = (n) => {
         let text = written.get(n);
+        if (text === undefined && depth >= MOST_LEVELS) throw new Error(`Nested too deeply for a shader (more than ${MOST_LEVELS} levels)`);
+        depth++;
         if (n.type === 'symbol' && n.value === BLANK) throw new Error(`No GLSL for ${BLANK_REFUSED}`);   // ≤ 4: nothing to compare with
         if (text === undefined && notationOnly(n)) throw new Error(`No GLSL for ${notationOnly(n)}`);
         if (text === undefined && n.type === 'op' && n.op === 'setbuilder') throw new Error(`No GLSL for a set described by a condition (only a test of membership in one)`);
         const test = text === undefined ? setCondition(n) : null;   // y ∈ {x | P}: P with y for x
         if (test) written.set(n, text = `(${render(test)})`);
         if (text === undefined) written.set(n, text = guardLength(n.type === 'op' ? operation(n, render, es3, options.filter) : leaf(n)));
+        depth--;
         return text;
     };
     return render(node);
@@ -120,6 +127,7 @@ function glslBracketOp(node) {
     if (node.type !== 'op') return null;
     if (['!', 'perm'].includes(node.op)) return '*';
     if (['comb', 'csc', 'sec', 'cot'].includes(node.op)) return '/';
+    if (['round', 'fixed'].includes(node.op) && ![0, null].includes(integerExponent(node.args[1]))) return '/';   // mz_round(x * 100.0) / 100.0
     if (node.op === '^') return powerBracketOp(node);
     if (SELF_BRACKETED.has(node.op)) return null;
     return bracketOp(node);

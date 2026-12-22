@@ -98,3 +98,15 @@ mz_both(a, b)		["a","b","&"]
 mz_either(a, b)		["a","b","|"]
 mat2(1.0, 3.0, 2.0, 4.0)		["1.0","2.0","2","[]","3.0","4.0","2","[]","2","[]"]
 float(x > 0.5)		["x","0.5",">"]
+
+# exp(…) and a power after it, in code; % after a number and before a minus is a percentage, before a bracket or a call the remainder
+Math.exp(-x)**2		["e","x","neg","^","2","^"]	\left(e^{-x}\right)^2
+=EXP(A1)^2		["e","A1","^","2","^"]	\left(e^{A1}\right)^2
+np.exp(x)**2/2		["e","x","^","2","^","2","/"]	\frac{\left(e^x\right)^2}{2}
+100% - 20%		["100%","20%","-"]	100\% - 20\%
+10%-3		["10%","3","-"]	10\% - 3
+=B1*50%-3		["B1","50%","*","3","-"]	B1 \cdot 50\% - 3
+2 + 3 % (4)		["2","3","4","mod","+"]	2 + \left(3 \bmod 4\right)
+a + 7 % abs(3)		["a","7","3","abs","mod","+"]	a + \left(7 \bmod \left|3\right|\right)
+a % -b		["a","b","neg","mod"]	a \bmod -b
+7 % -3		["7","-3","mod"]	7 \bmod -3

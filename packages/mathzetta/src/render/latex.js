@@ -2,7 +2,7 @@
  * Tree → LaTeX (KaTeX-compatible).
  */
 
-import { writtenBrackets, BLANK, OPERATOR_NAMES, LETTER_STYLES, GREEK, needsBrackets, unaryNeedsBrackets, isMinusOneTimes, isImplicitProduct, isVariable, firstLeaf, customName, bracketOp, derivativeOrder, bracketedSides, piecewise, MATRICES, matrixRows, repeatingParts } from '../common.js';
+import { endsOpen, bodyNeedsBrackets, drawnOpen, subscriptNeedsBrackets, writtenBrackets, raisedAsWritten, BLANK, OPERATOR_NAMES, LETTER_STYLES, GREEK, needsBrackets, unaryNeedsBrackets, isMinusOneTimes, isImplicitProduct, isVariable, firstLeaf, customName, bracketOp, derivativeOrder, bracketedSides, piecewise, MATRICES, matrixRows, repeatingParts } from '../common.js';
 import { firstVariable } from '../tree.js';
 import { isCustomFunction, precedenceOf, NOTATION } from '../operators.js';
 
@@ -144,13 +144,15 @@ function operation(node, render) {
             return side(a, 'left') + ' - ' + side(b, 'right');
         case '*': {
             if (isMinusOneTimes(node)) return operation({ ...node, op: 'neg', args: [b] }, render);
-            const l = side(a, 'left');
+            const open = endsOpen(a);   // (∑ i) x
+            const l = open ? paren(render(a)) : side(a, 'left');
             // a name written against a bracket, P(c_i), E[X]: the bracket as written
             const brackets = writtenBrackets(node);
             if (brackets) return l + (bracketOp(b) === null && b.type === 'op' ? render(b) : `\\left${brackets[0]}${render(b)}\\right${brackets[1]}`);
             const r = side(b, 'right');
             if (node.written) return `${l} ${node.written === 'cross' ? '\\times' : '\\cdot'} ${r}`;   // as typed: · or ×
-            if (!isImplicitProduct(a, b, bracketedSides(node))) return `${l} \\cdot ${r}`;
+            const sides = bracketedSides(node);
+            if (!isImplicitProduct(a, b, { ...sides, left: sides.left || open })) return `${l} \\cdot ${r}`;
             if (r.startsWith('\\mathrm{d}')) return `${l}\\,${r}`;   // a differential: f'(x)\,\mathrm{d}x
             // \pi followed by a letter would read as one command: \pir
             if (/\\[a-zA-Z]+$/.test(l) && /^[a-zA-Z]/.test(r)) return `${l} ${r}`;
@@ -164,14 +166,14 @@ function operation(node, render) {
         case '^': {
             const base = render(a);
             const exponent = render(b);
-            const bracketBase = (needsBrackets(node, a, 'left') && !writtenBrackets(a)) || base.startsWith('-');   // E[X]^2: its own bracket
+            const bracketBase = (needsBrackets(node, a, 'left') && !raisedAsWritten(a)) || base.startsWith('-') || drawnOpen(a);   // E[X]^2: its own bracket
             if (node.written === '[]') return `\\left[${base}\\right]^${exponent.length > 1 ? `{${exponent}}` : exponent}`;   // E[X]^2, as written
             return `${bracketBase || node.written === '()' ? paren(base) : base}^${exponent.length > 1 ? `{${exponent}}` : exponent}`;
         }
         case 'mod':
             return `${side(a, 'left')} \\bmod ${side(b, 'right')}`;
         case '_':   // x_{i, j}: several subscripts are a list with no brackets
-            return `${render(a)}_{${b.type === 'op' && b.op === '{}' ? b.args.map(render).join(', ') : render(b)}}`;
+            return `${subscriptNeedsBrackets(a) ? paren(render(a)) : render(a)}_{${b.type === 'op' && b.op === '{}' ? b.args.map(render).join(', ') : render(b)}}`;
         case 'neg':
             return '-' + (unaryNeedsBrackets(op, a) ? paren(render(a)) : render(a));
         case 'pmod':
@@ -179,7 +181,7 @@ function operation(node, render) {
         case 'pm':
             return '\\pm ' + (unaryNeedsBrackets(op, a) ? paren(render(a)) : render(a));
         case '!':
-            return (unaryNeedsBrackets(op, a) ? paren(render(a)) : render(a)) + '!';
+            return (unaryNeedsBrackets(op, a) || drawnOpen(a) ? paren(render(a)) : render(a)) + '!';
         case '\\not':
             return '\\neg ' + (unaryNeedsBrackets(op, a) ? paren(render(a)) : render(a));
         case 'sqrt':
@@ -220,7 +222,7 @@ function operation(node, render) {
         case 'mean':
             return `\\frac{${args.map(render).join(' + ')}}{${args.length}}`;
         case 'prod':   // prod(a + b, c) is (a + b) · c
-            return args.map((x, i) => (needsBrackets(TIMES, x, i ? 'right' : 'left') ? paren(render(x)) : render(x))).join(' \\cdot ');
+            return args.map((x, i) => (needsBrackets(TIMES, x, i ? 'right' : 'left') || (i < args.length - 1 && endsOpen(x)) ? paren(render(x)) : render(x))).join(' \\cdot ');
         case 'der': {
             // dy/dx, d²y/dx²; d/dx [x^2 + 1] gets brackets, d/dx sin x doesn't; at a point, a bar: \left. … \right|_{x=2}
             const { n, body, by, at, variable } = derivativeOrder(node);
@@ -268,7 +270,7 @@ function integral(args, render) {
 /** lim(f), lim(f, x→a), lim(f, a), lim(f, x, a), lim(f, x, a, side). */
 function limit(args, render) {
     const [f, second, third, fourth] = args;
-    const body = `{${render(f)}}`;
+    const body = `{${bodyNeedsBrackets(f) ? paren(render(f)) : render(f)}}`;
     switch (args.length) {
         case 1: return `\\lim${body}`;
         case 2: {
@@ -287,9 +289,10 @@ function limit(args, render) {
 /** \sumidx(f, i=1, n) → \sum_{i = 1}^{n}{f}, and \prod likewise. */
 function bigOperator(symbol, args, render) {
     const [f, from, to] = args;
-    if (args.length === 1) return `${symbol} {${render(f)}}`;
-    if (args.length === 2) return `${symbol}_{${render(from)}}{${render(f)}}`;
-    return `${symbol}_{${render(from)}}^{${render(to)}}{${render(f)}}`;
+    const body = `{${bodyNeedsBrackets(f) ? paren(render(f)) : render(f)}}`;
+    if (args.length === 1) return `${symbol} ${body}`;
+    if (args.length === 2) return `${symbol}_{${render(from)}}${body}`;
+    return `${symbol}_{${render(from)}}^{${render(to)}}${body}`;
 }
 
 // Lookup tables are keyed by what people type: with no prototype, `constructor` or `toString`

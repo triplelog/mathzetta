@@ -3,7 +3,8 @@
  * calculus; its options, {{blocks}} and {{≈…}}, and where it gives no answer.
  */
 import { suite, test, eq, throws } from '../harness.js';
-import { MathError, UnknownError, calculate, calculateBlock, clean, evaluate, parse, toLaTeX } from '../../src/all.js';
+import { quick } from '../helpers.js';
+import { MathError, UnknownError, calculate, calculateBlock, clean, evaluate, parse, toJavaScript, toLaTeX, toPython } from '../../src/all.js';
 
 const T = (s, scope, options) => calculate(s, scope, options).text;
 
@@ -276,9 +277,7 @@ suite('calculate: complex numbers', () => {
         eq(calculate('(3 + 2i)(1 - i)').exact, true);
     });
     test('a power whose exact value would be huge is taken in polar form, at once', () => {
-        const start = Date.now();
-        eq(T('(3/5 + 4/5 i)^100000'), '-0.645929681065 + 0.763396913224*i');
-        if (Date.now() - start > 500) throw new Error(`took ${Date.now() - start} ms (it took 3 s)`);
+        quick(() => eq(T('(3/5 + 4/5 i)^100000'), '-0.645929681065 + 0.763396913224*i'), 500);   // it took 3 s
         eq(T('(3/5 + 4/5 i)^10'), '-9653287/9765625 + (1476984/9765625)*i', 'small: still exact');
         eq(T('i^100001'), 'i');
     });
@@ -340,10 +339,8 @@ suite('calculate: polynomials', () => {
     });
     test('a polynomial too big to write is refused', () => throws(() => calculate('(a+b+c+d+e+f)^40'), UnknownError));
     test('a power with too many terms is refused before the work (it took 3 s); powers that fit stay exact', () => {
-        const start = Date.now();
-        throws(() => calculate('(a+b+c+d+e+f)^40'), /too many terms/);
-        throws(() => calculate('(a+b+c+d)^40'), /too many terms/);
-        eq(Date.now() - start < 200, true, `took ${Date.now() - start} ms`);
+        quick(() => throws(() => calculate('(a+b+c+d+e+f)^40'), /too many terms/), 200);
+        quick(() => throws(() => calculate('(a+b+c+d)^40'), /too many terms/), 200);
         eq(T('(a+b)^10').split(' + ').length, 11);
         eq(T('(x+1)^20').startsWith('x^20 + 20*x^19 + 190*x^18'), true);
         eq(T('(x+1)^20').endsWith('20*x + 1'), true);
@@ -607,5 +604,85 @@ suite('calculate: roots of numbers past the largest double', () => {
         eq(calculate('1/root(12,5)').text, 'root(12, 48828125)/5');
         eq(calculate('sqrt(2)').value, Math.SQRT2);
         eq(calculate('1/sqrt(2)').text, calculate('sqrt(2)/2').text);
+    });
+});
+
+suite('calculate: numeric calculus is checked before it is called exact', () => {
+    const answer = (s) => { const { text, exact } = calculate(s); return `${exact ? '=' : '≈'} ${text}`; };
+    const close = (s, want, within = 1e-6) => {
+        const { value } = calculate(s);
+        if (!(Math.abs(value - want) <= within * Math.max(1e-3, Math.abs(want)))) throw new Error(`${s}: expected ≈ ${want}, got ${value}`);
+    };
+    test('a derivative whose function turns fast: the first step is one that sees the slope (der(sin x, x = 50) was -0.04)', () => {
+        const slopes = [
+            ['sin(x)', Math.cos], ['sin(50x)', (x) => 50 * Math.cos(50 * x)], ['sin(x^2)', (x) => 2 * x * Math.cos(x * x)], ['tan(x)', (x) => 1 / Math.cos(x) ** 2],
+            ['1/x', (x) => -1 / x ** 2], ['ln(x)', (x) => 1 / x], ['arctan(100x)', (x) => 100 / (1 + 1e4 * x * x)], ['e^(-x^2)', (x) => -2 * x * Math.exp(-x * x)],
+        ];
+        for (const [f, slope] of slopes) {
+            for (const x of [0.001, 0.01, 0.5, 2, 7, 20, 50, 1000]) if (Math.abs(slope(x)) > 1e-9) close(`der(${f}, x = ${x})`, slope(x));
+        }
+    });
+    test('close to 0 the two sides are compared in steps that are small beside x', () => {
+        eq(answer('der(ln(x), x = 0.001)'), '= 1000');
+        close('der(x^x, x = 0.001)', 0.001 ** 0.001 * (Math.log(0.001) + 1));
+        for (const f of ['abs(x), x = 0', 'abs(x - 7), x = 7', 'floor(x), x = 2', 'root(3, x - 1), x = 1']) throws(() => calculate(`der(${f})`), /not differentiable here/);
+    });
+    test('a peak that the points of the integral step over is found', () => {
+        close('int(e^(-(x-333)^2), x, 0, 1000)', Math.sqrt(Math.PI));
+        close('int(e^(-(x-7)^2*10000), x, 0, 10)', Math.sqrt(Math.PI) / 100, 1e-5);
+        close('int(e^(-(x-300)^2), x, -infinity, infinity)', Math.sqrt(Math.PI));
+        eq(answer('int(e^(-x^2), x, 1000, 2000)'), '≈ 0', 'every value is too small for a double: about 0');
+    });
+    test('a fraction or a root is exact only when two estimates agree on it, closer than chance', () => {
+        for (const c of ['0.5584', '0.6526', '0.6997', '0.9352']) eq(calculate(`int(sqrt(abs(x-${c})), x, 0, 10)`).exact, false);   // were 17461/890 …
+        for (const c of ['3.196', '4.2322', '5.1271']) eq(calculate(`int(abs(sin(x)), x, 0, ${c})`).exact, false);   // were 1353/676 …
+        for (const c of ['1.1236', '3.8554', '7.4821']) eq(calculate(`lim((e^(${c}h)-1)/h*sin(${c}), h, 0)`).exact, false);   // were 541/534 …
+        eq(answer('int(arctan(1000(x-3)), x, 0, 10)').startsWith('≈ 6.28'), true);   // was 5051/804
+        eq(answer('\\int_0^1 (x + 10^{-12}) dx'), '≈ 0.500000000001');   // was 1/2
+        eq(answer('\\int_0^1 10^{-30} x dx'), '≈ 5*10^(-31)');   // was 0
+        eq(answer('der(6.6*10^(-34) x^2, x = 1)'), '≈ 1.32*10^(-33)');   // was 0
+    });
+    test('and what is simple stays exact', () => {
+        eq(answer('\\int_0^1 x^2 dx'), '= 1/3');
+        eq(answer('\\int_0^1 \\frac{4}{1+x^2} dx'), '= pi');
+        eq(answer('\\int_{-\\infty}^{\\infty} \\frac{1}{1+x^2} dx'), '= pi');
+        eq(answer('\\int_{-1}^1 sin(x) dx'), '= 0');
+        eq(answer('\\int_0^1 \\int_0^x x y dy dx'), '= 1/8');
+        eq(answer('\\lim_{x\\to\\infty}(1+1/x)^x'), '= e');
+        eq(answer('\\lim_{x\\to 0} \\frac{x-\\sin x}{x^3}'), '= 1/6');
+        eq(answer('\\sum_{n=1}^{\\infty} 1/n^2'), '= pi^2/6');
+    });
+    test('steps and kinks inside an integral', () => {
+        close('int(floor(x), x, 0, 10)', 45);
+        close('int(mod(x, 1), x, 0, 5.5)', 2.625);
+        close('int(x > 5.3 ? 1 : 0, x, 0, 10)', 4.7);
+        throws(() => calculate('\\int_0^1 1/(x-0.3) dx'), /converge|diverge/);
+    });
+    test('a triple integral has no time for a second look: about 1/8, not an error', () => {
+        close('\\int_0^1 \\int_0^1 \\int_0^1 x y z dx dy dz', 1 / 8);
+    });
+});
+
+suite('calculate: odd roots of negative numbers that have no exact form', () => {
+    test('cbrt(-π), as evaluate has it', () => {
+        near(V('cbrt(-pi)'), -Math.cbrt(Math.PI));
+        near(V('root(5, -sqrt(2))'), -(2 ** 0.1));
+        near(V('root(-3, -pi)'), -(Math.PI ** (-1 / 3)));
+        eq(T('cbrt(-8)'), '-2');
+        throws(() => calculate('root(4, -pi)'), /not a real number/);
+    });
+});
+
+suite('calculate and the code outputs: // and "of"', () => {
+    test('a // b is the division rounded down, as in Python', () => {
+        eq([T('7//2'), T('-7//2'), T('7//-2'), T('2^10//3*2'), T('17//5//2')], ['3', '-4', '-4', '682', '1']);
+        for (const [a, b] of [[7, 2], [-7, 2], [7.5, 2], [-1, 3], [9, 3]]) eq(evaluate('a//b', { a, b }), Math.floor(a / b));
+        eq(toJavaScript('a // b'), 'Math.floor(a / b)');
+        eq(toPython('a // b * c'), 'math.floor(a / b) * c');
+    });
+    test('20% of 50 is 10, and binds tighter than * and /', () => {
+        eq([T('20% of 50'), T('100 / 20% of 50'), T('80 - 25% of 80'), T('20% of 30% of 50'), T('2/3 of 90'), T('15 percent of 200')], ['10', '10', '60', '3', '60', '30']);
+        eq(evaluate('x% of y', { x: 15, y: 60 }), 9);
+        eq(toJavaScript('20% of x'), toJavaScript('20% * x'));
     });
 });

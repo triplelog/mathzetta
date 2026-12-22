@@ -47,3 +47,9 @@ x > 0 & y < 1	(x > 0.0 && y < 1.0)
 not a	!(a != 0.0)
 if x<0.5 then (if y<0.5 then r else g) else b	(x < 0.5 ? (y < 0.5 ? r : g) : b)
 if (x + t) mod 8 < 4 then rgb * 0.7 else rgb	(mod(x + t, 8.0) < 4.0 ? rgb * 0.7 : rgb)
+
+# round and fixed to decimals are a division: bracketed as one
+x / round(y, 1)	x / (mz_round(y * 10.0) / 10.0)
+x * round(y, 1)	x * (mz_round(y * 10.0) / 10.0)
+x / round(y)	x / mz_round(y)
+x - round(y, 2)	x - mz_round(y * 100.0) / 100.0

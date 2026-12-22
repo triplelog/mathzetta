@@ -24,6 +24,7 @@
  */
 
 import { JS_HELPERS, PY_HELPERS, NP_HELPERS } from '../../js-helpers.js';
+import { REMAINDER } from '../vocabulary.js';
 
 const OPEN = '([{';
 const CLOSE = ')]}';
@@ -593,8 +594,9 @@ export function codeRewrites(text) {
     text = pythonConditionals(text);
     text = text.replace(/\b(?:True|TRUE)\b/g, 'true').replace(/\b(?:False|FALSE)\b/g, 'false').replace(/\b(?:None|NULL)\b/g, 'null');
     text = text.replace(/\^\^/g, '  \\xor  ');
-    // a % (b), a % -b, a % f(x): the remainder (the parser reads a%b itself, and 5% alone as a percentage)
-    return text.replace(/%(?=\s*(?:[(-]|[A-Za-z_][\w.]*\s*\())/g, ' \\mod ');
+    // a % (b), a % -b, a % f(x), a % 1e3: the remainder (the parser reads a%b itself, and 5% alone as a percentage). It
+    // binds like * and /: 2 + 3 % (4) is 2 + 3. Against a number and before a minus, % is a percentage: 100% - 20%
+    return text.replace(/(?<!(?<![\w.])(?:\d+\.?\d*|\.\d+)\\?)%(?=\s*-)|%(?=\s*(?:\(|(?![oO][fF]\b)[A-Za-z_][\w.]*\s*\())/g, REMAINDER);
 }
 
 // Lookup tables are keyed by what people type: with no prototype, `constructor` or `toString`

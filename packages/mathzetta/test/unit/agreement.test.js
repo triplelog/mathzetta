@@ -32,7 +32,17 @@ const VALUES = [
     ['-1*(2+3)', -5], ['1 + -1*(2+3)', -4], ['10 - -1*(2+3)', 15], ['-(-5)', 5], ['-1*-5', 5],
     ['round(1.234+2.345, 2)', 3.58], ['round(-1.234-2.345, 1)', -3.6],
     ['max(3)', 3], ['mean(1, 2 = 2, 3)', 5 / 3],
-    ['50% * 8', 4], ['12.5% + 1', 1.125],
+    ['50% * 8', 4], ['12.5% + 1', 1.125], ['100% - 20%', 0.8],
+    ['2 + 7 % (4)', 5], ['2 * 7 % -4', -2], ['6 / -(2*3) * 2', -2], ['exp(ln(3))^2', 9], ['\\log_2^3 8', 27], ['2|-3|', 6],
+];
+
+/** A chain, an = that compares two truths, and the word not: [input, true or false] — SQLite says 1 or 0. */
+const TRUTHS = [
+    ['(1 < 2) = (2 < 3)', true], ['(2 < 1) = (3 < 2)', true], ['(1 < 2) = (3 < 2)', false], ['(1 < 2) ≠ (2 < 3)', false],
+    ['(1 + 1 = 2) = (3 < 4)', true], ['(1 < 2) = (2 < 3) = (3 < 4)', true], ['1 < 2 = true', true], ['2 < 1 = false', true],
+    ['2 = 2 = 2', true], ['2 = 2 = 1', false], ['1 < 3 < 2', false], ['3 > 2 = 2', true],
+    ['not 1 > 2', true], ['not 2 > 1', false], ['not 1 > 2 and 3 > 4', false], ['not 1 = 2 or 3 > 4', true],
+    ['not (1 < 2) = (3 < 2)', true], ['!0 > 1', false],
 ];
 
 suite('agreement: evaluate, calculate, JavaScript and SQLite give one value', () => {
@@ -43,6 +53,14 @@ suite('agreement: evaluate, calculate, JavaScript and SQLite give one value', ()
             eq(close(calculate(input).value, want), true, `calculate ${calculate(input).text}`);
             eq(close(runJs(input), want), true, `JavaScript ${toJavaScript(input)} → ${runJs(input)}`);
             if (db) eq(close(fromSql(runSqlite(input)), want), true, `SQLite ${toSQL(input, { dialect: 'sqlite' })} → ${runSqlite(input)}`);
+        });
+    }
+    for (const [input, want] of TRUTHS) {
+        test(input, () => {
+            eq(evaluate(input), want, 'evaluate');
+            eq(calculate(input).value, want, 'calculate');
+            eq(runJs(input), want, `JavaScript ${toJavaScript(input)}`);
+            if (db) eq(fromSql(runSqlite(input)), Number(want), `SQLite ${toSQL(input, { dialect: 'sqlite' })}`);
         });
     }
     test('xor is a true or false in JavaScript, not one of its operands', () => {

@@ -10,7 +10,7 @@ import {
     strToFunction, strToSQL, toExcel, toGLSL, toJavaScript, toLaTeX, toMathML, toPython, toPythonFunction, toSQL,
     toText,
 } from '../../src/all.js';
-import { quick } from '../helpers.js';
+import { quick, within as timed } from '../helpers.js';
 
 suite('untrusted: the code checkers', () => {
     test('a comment can not hide code from checkGeneratedJs (it read /* " */ … /* " */ as one string)', () => {
@@ -280,8 +280,15 @@ suite('limits: work and size in evaluate, calculate and generated code', () => {
         eq(Number.isNaN(row('comb(a, b)', [2, 5])), true, 'as evaluate: NaN off the domain');
     });
     test('calculate charges big-number work to its budget: ∑ 1/i to 8000 stops within about a second', () => {
-        quick(() => throws(() => calculate('\\sum_{i=1}^{8000} 1/i'), /too much to work out/), 2500);
+        // a sum goes on in doubles once its denominator is past 2048 bits; a product stays exact, and is refused
+        quick(() => eq(calculate('\\sum_{i=1}^{8000} 1/i').text, '9.56447498426'), 2500);
+        quick(() => throws(() => calculate('\\prod_{i=1}^{8000} (1 + 1/i^2)'), /too much to work out/), 2500);
         eq(calculate('\\sum_{i=1}^{1000} 1/i').text, '7.48547086055');
+        eq(calculate('\\sum_{i=1}^{1000} 1/i').exact, true);
+        quick(() => {
+            const { text, exact } = calculate('\\sum_{i=1}^{100000} 1/i');
+            eq([text, exact], ['12.0901461299', false]);
+        });
         quick(() => throws(() => calculate('\\sum_{i=1}^{50} 20000!/20000!'), /too much to work out/));
         // trial division for √ of numbers below 10^24 is charged too: 40 of them stay inside the budget, and the time
         quick(() => eq(calculate('\\sum_{i=1}^{40} sqrt(999999999999999999999000+i)').text, '40000000000000'), 1500);
@@ -338,20 +345,14 @@ suite('limits: reading, writing and calculating stop in time', () => {
      * Runs once and checks the time. With `refusal` (a RegExp for the message), it must be refused with it;
      * without, it must answer (any other error, a TypeError above all, is a failure). Returns the answer.
      */
-    const within = (ms, run, refusal) => {
-        const t = Date.now();
+    const within = (ms, run, refusal) => timed(ms, () => {
+        if (!refusal) return run();
         let answer, error;
         try { answer = run(); } catch (e) { error = e; }
-        const took = Date.now() - t;
-        eq(took < ms, true, `took ${took} ms`);
-        if (refusal) {
-            if (!error) throw new Error(`expected a refusal matching ${refusal}, got ${show(answer)}`);
-            if (!refusal.test(error.message)) throw new Error(`refused with "${error.message}", expected ${refusal}`);
-        } else if (error) {
-            throw error;
-        }
-        return answer;
-    };
+        if (!error) throw new Error(`expected a refusal matching ${refusal}, got ${show(answer)}`);
+        if (!refusal.test(error.message)) throw new Error(`refused with "${error.message}", expected ${refusal}`);
+        return undefined;
+    });
     test('log(a, b with no closing bracket is refused, not doubled until memory runs out', () => {
         within(300, () => parse('3+log(8,2'), /^Failed to parse expression/);
         within(300, () => parse('log(x,log(x,'), /^Failed to parse expression .*operand/);
@@ -425,15 +426,13 @@ suite('limits: reading, writing and calculating stop in time', () => {
 
 suite('limits: reading inputs that were slow', () => {
     /** Answered or refused by name (too deep, a missing operand…) within the time; a crash (TypeError, RangeError) fails. */
-    const reads = (s, ms = 300, options) => {
-        const t = Date.now();
+    const reads = (s, ms = 300, options) => timed(ms, () => {
         try {
             eq(Array.isArray(parse(s, options)), true, 'a postfix array');
         } catch (e) {
             if (!/^Failed to parse expression/.test(e.message)) throw e;
         }
-        eq(Date.now() - t < ms, true, `${JSON.stringify(s.slice(0, 20))}… took ${Date.now() - t} ms`);
-    };
+    });
     test('(mod followed by spaces (was cubic: 39 s)', () => reads('(mod ' + ' '.repeat(4990)));
     test('a chain of % (was cubic: 22 s)', () => { reads('1%'.repeat(2400) + '1'); reads('x%'.repeat(2400) + 'x'); });
     test('∫∫∫… is refused past 100 integrals (each one re-read the rest)', () => {
@@ -444,5 +443,20 @@ suite('limits: reading inputs that were slow', () => {
         reads('=' + 'A1+'.repeat(1600) + '1');
         reads('"a"+'.repeat(1200) + '1');
         reads('ab+'.repeat(1200) + '1', 300, { names: ['ab'] });   // too deep is fine
+    });
+});
+
+suite('limits: writing deep trees', () => {
+    test('a shader nested past 500 levels is refused by name (it overflowed the stack), as is any past 1000', () => {
+        const nested = (n) => 'sin('.repeat(n) + 'x' + ')'.repeat(n);
+        eq(toGLSL(nested(400)).length > 400, true);
+        throws(() => toGLSL(nested(900)), /Nested too deeply for a shader \(more than 500 levels\)/);
+        throws(() => toGLSL('x^('.repeat(950) + 'x' + ')'.repeat(950)), /Nested too deeply for a shader/);
+        for (const write of [toJavaScript, toPython, toSQL, toExcel, toText, toLaTeX, toMathML]) eq(write(nested(950)).length > 950, true);
+    });
+    test('integrals inside integrals: the plain text writes each body once (it doubled at each level)', () => {
+        let s = 'x';
+        for (let i = 0; i < 60; i++) s = `int(${s}, x, 0, x)`;
+        quick(() => eq(toText(s).length < 2000, true), 500);
     });
 });

@@ -114,3 +114,9 @@ fixed(x, 2)	["x","2","fixed"]
 round(x, 2)	["x","2","round"]
 root(3, x)	["3","x","root"]
 x ≠ y	["x","y","≠"]
+
+# More commands that were read as the front of a longer one, or not at all
+\lnot p	["p","\\not"]
+a \barwedge b	["a","b","\\nand"]
+\asinh x	["x","arcsinh"]
+\acosh{x}	["x","arccosh"]

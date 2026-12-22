@@ -215,7 +215,7 @@ fixed(2.5)	fixed(2.5)	["2.5","2","fixed"]	\text{fixed}\left(2.5, 2\right)	<math>
 
 # Named functions in any capitals (Sum, Avg, Log, Abs, Gcd, Round …) and the spellings of their arguments
 Log(2)	log_{e}(2)	["2","ln"]	\ln\left(2\right)	<math><mrow><mi>ln</mi><mo>(</mo><mn>2</mn><mo>)</mo></mrow></math>	Math.log(2)	LN(2)	0.6931471805599453	math.log(2)	=LN(2)	ln(2)
-Log[2](4)	log_[2](4)	["2","4","log"]	\log_{2}\left(4\right)		(Math.log(4) / Math.log(2))	LOG(2, 4)	2	(math.log(4) / math.log(2))	=LOG(4, 2)	log_2(4)
+Log[2](4)	log_[2](4)	["2","4","log"]	\log_{2}\left(4\right)		Math.log2(4)	LOG(2, 4)	2	math.log2(4)	=LOG(4, 2)	log_2(4)
 Sqrt(2)	sqrt(2)	["2","sqrt"]	\sqrt{2}	<math><msqrt><mn>2</mn></msqrt></math>	Math.sqrt(2)	SQRT(2)	1.4142135623730951	math.sqrt(2)	=SQRT(2)	√(2)
 Abs(-2)	abs(-2)	["-2","abs"]			Math.abs(-2)	ABS(-2)	2	abs(-2)	=ABS(-2)	|-2|
 Floor(2.7)	floor(2.7)	["2.7","floor"]			Math.floor(2.7)	FLOOR(2.7)	2	math.floor(2.7)	=INT(2.7)	⌊2.7⌋
@@ -233,7 +233,7 @@ Round(2)	round(2)	["2","0","round"]	\text{round}\left(2, 0\right)	<math><mrow><m
 2 % 2	2%2	["2","2","mod"]	2 \bmod 2	<math><mrow><mn>2</mn><mo>mod</mo><mn>2</mn></mrow></math>	2 % 2	MOD(2, 2)		2 % 2	=MOD(2, 2)	2 mod 2
 |2|	|2|	["2","abs"]	\left|2\right|	<math><mrow><mo>|</mo><mn>2</mn><mo>|</mo></mrow></math>	Math.abs(2)	ABS(2)		abs(2)	=ABS(2)	|2|
 Max{1,2,3}	max{1,2,3}		\max\left(1, 2, 3\right)			GREATEST(1, 2, 3)		max(1, 2, 3)	=MAX(1, 2, 3)	max(1, 2, 3)
-\log_2(2)	log_{2}(2)		\log_{2}\left(2\right)			LOG(2, 2)		(math.log(2) / math.log(2))	=LOG(2, 2)	log_2(2)
+\log_2(2)	log_{2}(2)		\log_{2}\left(2\right)			LOG(2, 2)		math.log2(2)	=LOG(2, 2)	log_2(2)
 max(1,2,3)	max(1,2,3)	["1","2","3","3","max"]	\max\left(1, 2, 3\right)			GREATEST(1, 2, 3)		max(1, 2, 3)	=MAX(1, 2, 3)	max(1, 2, 3)
 
 # Comparisons and logic between numbers (and, or, xor, nand, nor in every spelling)
@@ -296,3 +296,28 @@ x \in \mathbb{R}		["x","ℝ","∈"]	x \in \mathbb{R}		Number.isFinite(x)	(ABS(x)
 \begin{vmatrix} 1 & 2 \\ 3 & 4 \end{vmatrix}		["1","2","2","[]","3","4","2","[]","2","vmatrix"]	\begin{vmatrix}1 & 2 \\ 3 & 4\end{vmatrix}		((m) => { const a = m.map((r) => r.slice()); const n = a.length; let d = 1; for (let i = 0; i < n; i++) { let p = i; for (let r = i + 1; r < n; r++) if (Math.abs(a[r][i]) > Math.abs(a[p][i])) p = r; if (a[p][i] === 0) return 0; if (p !== i) { const t = a[p]; a[p] = a[i]; a[i] = t; d = -d; } d *= a[i][i]; for (let r = i + 1; r < n; r++) { const f = a[r][i] / a[i][i]; for (let c = i; c < n; c++) a[r][c] -= f * a[i][c]; } } return d; })([[1, 2], [3, 4]])	ERROR: No SQL for a determinant		np.linalg.det([[1, 2], [3, 4]])	=MDETERM({1,2;3,4})	vmatrix([1, 2], [3, 4])
 bmatrix([1, 2], [3, 4]) * bmatrix(x, y)		["1","2","2","[]","3","4","2","[]","2","bmatrix","x","y","2","bmatrix","*"]	\begin{bmatrix}1 & 2 \\ 3 & 4\end{bmatrix}\begin{bmatrix}x \\ y\end{bmatrix}		((a, b) => { const L = Array.isArray; const m = (v) => L(v) && v.length > 0 && v.every((r) => L(r) && r.length > 0 && r.length === v[0].length && !r.some(L)) && (v.length > 1 || v[0].length > 1); const l = (v) => L(v) && v.length > 0 && !v.some(L); const p = (A, B) => (A[0].length === B.length ? A.map((r) => B[0].map((_, j) => r.reduce((s, x, k) => s + x * B[k][j], 0))) : NaN); const e = (x, y) => (L(x) && L(y) ? (x.length === y.length ? x.map((t, i) => e(t, y[i])) : NaN) : L(x) ? x.map((t) => e(t, y)) : L(y) ? y.map((t) => e(x, t)) : x * y); if (m(a) && m(b)) return p(a, b); if (m(a) && l(b)) { const c = p(a, b.map((y) => [y])); return L(c) ? c.map((r) => r[0]) : c; } if (l(a) && m(b)) { const c = p([a], b); return L(c) ? c[0] : c; } return e(a, b); })([[1, 2], [3, 4]], [[x], [y]])	ERROR: No SQL for a matrix product		np.dot([[1, 2], [3, 4]], [[x], [y]])	ERROR: No spreadsheet formula for a matrix of anything but numbers	bmatrix([1, 2], [3, 4]) * bmatrix([x], [y])
 det([[1, 2], [3, 4]])		["1","2","2","[]","3","4","2","[]","2","[]","det"]	\det\left([[1, 2], [3, 4]]\right)						ERROR: No spreadsheet formula	det([[1, 2], [3, 4]])
+
+# A product under a minus is bracketed
+6 / -(2*3)		["6","2","3","*","neg","/"]	\frac{6}{-2 \cdot 3}		6 / -(2 * 3)	6.0 / -(2 * 3)	-1	6 / -(2 * 3)	=6/-(2*3)	6 / -(2 * 3)
+-(2*3)		["2","3","*","neg"]	-2 \cdot 3		-(2 * 3)	-(2 * 3)	-6	-(2 * 3)	=-(2*3)	-(2 * 3)
+1 - (-(2*3))		["1","2","3","*","neg","-"]	1 - -2 \cdot 3		1 - -(2 * 3)	1 - -(2 * 3)	7	1 - -(2 * 3)	=1--(2*3)	1 - -(2 * 3)
+
+# A comparison compared with a comparison is a comparison of truth values, not a chain; a chain of numbers stays one
+(1<2) = (2<3)		["1","2","<","2","3","<","="]			1 < 2 == 2 < 3	(1 < 2) = (2 < 3)	true	(1 < 2) == (2 < 3)		1 < 2 = 2 < 3
+(1<2) = (3<2)		["1","2","<","3","2","<","="]			1 < 2 == 3 < 2	(1 < 2) = (3 < 2)	false	(1 < 2) == (3 < 2)		1 < 2 = 3 < 2
+1<2 = true		["1","2","<","true","="]			1 < 2 == true	(1 < 2) = TRUE	true	(1 < 2) == True		1 < 2 = true
+1 = 1 = 1		["1","1","=","1","="]			(1 == 1 && 1 == 1)	(1 = 1 AND 1 = 1)	true	1 == 1 == 1		1 = 1 = 1
+3 < 5 < 7		["3","5","<","7","<"]			(3 < 5 && 5 < 7)	(3 < 5 AND 5 < 7)	true	3 < 5 < 7		3 < 5 < 7
+(1<2) ≠ (2<3)		["1","2","<","2","3","<","≠"]			1 < 2 != 2 < 3	(1 < 2) <> (2 < 3)	false	(1 < 2) != (2 < 3)		1 < 2 ≠ 2 < 3
+
+# log base 10 and base 2 have functions of their own, which are exact at powers
+log10(1000)		["10","1000","log"]	\log_{10}\left(1000\right)		Math.log10(1000)	LOG(10, 1000)	3	math.log10(1000)	=LOG(1000, 10)	log_10(1000)
+floor(log10(1000))		["10","1000","log","floor"]	\lfloor \log_{10}\left(1000\right) \rfloor		Math.floor(Math.log10(1000))	FLOOR(LOG(10, 1000))	3	math.floor(math.log10(1000))	=INT(LOG(1000, 10))	⌊log_10(1000)⌋
+log_2(8)		["2","8","log"]	\log_{2}\left(8\right)		Math.log2(8)	LOG(2, 8)	3	math.log2(8)	=LOG(8, 2)	log_2(8)
+log_3(243)		["3","243","log"]	\log_{3}\left(243\right)		(Math.log(243) / Math.log(3))	LOG(3, 243)	5	(math.log(243) / math.log(3))	=LOG(243, 3)	log_3(243)
+cbrt(1000)		["3","1000","root"]	\sqrt[3]{1000}		Math.cbrt(1000)	CBRT(1000)	10	math.cbrt(1000)	=IF(1000<0, -POWER(-1000, 1/3), POWER(1000, 1/3))	∛(1000)
+
+# The word not takes a comparison whole
+not 1 > 2		["1","2",">","\\not"]			!(1 > 2)	NOT (1 > 2)	true	not (1 > 2)		¬(1 > 2)
+not 1 = 1		["1","1","=","\\not"]			!(1 == 1)	NOT (1 = 1)	false	not (1 == 1)		¬(1 = 1)
+not 3 < 2 and 1 < 2		["3","2","<","\\not","1","2","<","&"]			(!(3 < 2) && 1 < 2)	(NOT (3 < 2) AND 1 < 2)	true	(not (3 < 2) and 1 < 2)		¬(3 < 2) ∧ 1 < 2

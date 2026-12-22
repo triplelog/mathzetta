@@ -16,7 +16,7 @@
  *                        The trig spellings are generated in trigReplacements().
  */
 
-import { DOT_TIMES, CROSS_TIMES, BAR_OPEN, NORM_BAR } from '../vocabulary.js';
+import { DOT_TIMES, CROSS_TIMES, BAR_OPEN, NORM_BAR, EXP_CALL, NOT_WORD, FLOOR_DIVIDE } from '../vocabulary.js';
 import { NOTATION } from '../../operators.js';
 
 export const WORD_REPLACEMENTS = [
@@ -29,10 +29,11 @@ export const WORD_REPLACEMENTS = [
     [" In ", " ∈ "],
     [" Mod ", " \\mod "],
     [" % ", "%"],
+    ["//", FLOOR_DIVIDE],
     [" Perm ", "\\perm "],
-    [" P ", "\\perm", true],
+    [" P ", "\\perm ", true],
     [" Comb ", "\\comb "],
-    [" C ", "\\comb", true],
+    [" C ", "\\comb ", true],
     [" choose ", "\\comb "],
     ["! ", "!_"],
     ["\\in ", "∈"],
@@ -64,7 +65,7 @@ export const SYMBOL_REPLACEMENTS = [
     ["Math.comb(", "comb("],
     ["Math.perm(", "perm("],
     ["Math.fmod(", "mod("],
-    ["Math.exp(", "(e)^("],
+    ["Math.exp(", `${EXP_CALL}(e)^(`],   // (marked: exp(x)^2 is (e^x)^2, see clean/index.js)
     ["Math.exp2(", "(2)^("],
     ["Math.expm1(", "expm1("],
     ["Math.pow(", "pow("],
@@ -135,14 +136,14 @@ export const SYMBOL_REPLACEMENTS = [
     ["\\mathbb{C}", "ℂ", true],
     ["\\cap", "∩"],
     ["\\%", "%"],   // 12\% as LaTeX writes a percentage
-    ["\\barwedge", "\\nand"],
+    ["\\barwedge", " \\nand "],
     ["∧", "&"],
     ["¬", "!"],
-    ["↑", "\\nand"],
-    ["↓", "\\nor"],
-    ["∫", "\\int"],
-    ["∑", "\\sum"],
-    ["∏", "\\prod"],
+    ["↑", " \\nand "],
+    ["↓", " \\nor "],
+    ["∫", "\\int "],
+    ["∑", "\\sumidx "],
+    ["∏", "\\prodidx "],
     ["asin(", "arcsin("],
     ["acos(", "arccos("],
     ["atan(", "arctan("],
@@ -204,10 +205,10 @@ export const SYMBOL_REPLACEMENTS = [
     ["\\loglog", "\\loglog"],      // whole, before \log becomes ln
     ["\\logloglog", "\\logloglog"],
     ["loglog(", "loglog("],
-    ["\\exp", "e^"],
-    ["exp(", "e^("],
+    ["\\exp", `${EXP_CALL}e^`],
+    ["exp(", `${EXP_CALL}e^(`],
     ["\\div", "/"],
-    ["\\int", "\\int"],
+    ["\\int", "\\int "],   // (the space goes again in compactRewrites: \int\frac must not become a command \intfrac)
     ["\\in", "∈"],
     ["\\not\\in", "∉"],
     ["\\notin", "∉"],
@@ -229,9 +230,10 @@ export const SYMBOL_REPLACEMENTS = [
     ["\\oplus", " \\xor "],
     ["\\lor", "∨"],
     ["\\land", "&"],
-    ["Not", " \\not "],
     ["&&", "&"],
+    [NOT_WORD, ` ${NOT_WORD} `],   // the word not (clean/index.js); the signs bind tighter
     ["\\neg", " \\not "],
+    ["\\lnot", " \\not "],
     ["\\not", " \\not "],
     ["\\rightarrow", "→"],
     ["\\limits_", "_"],
@@ -387,7 +389,7 @@ export function trigReplacements() {
                 variants(fn + power, inv);
                 if (!h) variants('Math.' + fn + power, inv);
             }
-            if (!h) variants('\\a' + fn, inv);
+            variants('\\a' + fn, inv);
             variants('\\arc' + fn, inv);
             variants('Math.a' + fn, inv);
             variants('Math.arc' + fn, inv);

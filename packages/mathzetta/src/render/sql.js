@@ -7,7 +7,7 @@
 
 import { firstVariable } from '../tree.js';
 import { needsParens, isCustomFunction, operator } from '../operators.js';
-import { BLANK, BLANK_REFUSED, notationOnly, bracketOp, unaryNeedsBrackets, isMinusOneTimes, customName, substringTest, isStartsWith, startsWithArgs, expandChain, isText, guardLength, MATRICES, matrixRows, percentDecimal, withIndex , repeatingDecimal, inverseReciprocal, evaluationDifference, setCondition, mixedEquality, isListValued } from '../common.js';
+import { BLANK, BLANK_REFUSED, notationOnly, bracketOp, unaryNeedsBrackets, negatesProduct, isMinusOneTimes, customName, substringTest, isStartsWith, startsWithArgs, expandChain, isText, guardLength, MATRICES, matrixRows, percentDecimal, withIndex , repeatingDecimal, inverseReciprocal, evaluationDifference, setCondition, mixedEquality, isListValued } from '../common.js';
 
 /**
  * @param {object} node expression tree
@@ -217,7 +217,7 @@ function operation(node, render, options) {
         case 'logloglog':
             return `LN(LN(LN(${render(a)})))`;
         case 'neg': {   // never --x: that starts a comment in SQL
-            const inner = unaryNeedsBrackets(op, a) ? `(${render(a)})` : render(a);
+            const inner = unaryNeedsBrackets(op, a) || negatesProduct(a) ? `(${render(a)})` : render(a);
             return '-' + (inner.startsWith('-') ? `(${inner})` : inner);
         }
         case 'pm':

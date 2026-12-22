@@ -8,7 +8,7 @@
  * around a node are not tagged.
  */
 
-import { writtenBrackets, BLANK, OPERATOR_NAMES, GREEK, needsBrackets, unaryNeedsBrackets, startsWithSign, isMinusOneTimes, isImplicitProduct, isVariable, firstLeaf, customName, derivativeOrder, bracketedSides, piecewise, bracketOp, MATRICES, matrixRows } from '../common.js';
+import { endsOpen, bodyNeedsBrackets, drawnOpen, subscriptNeedsBrackets, writtenBrackets, raisedAsWritten, BLANK, OPERATOR_NAMES, GREEK, needsBrackets, unaryNeedsBrackets, startsWithSign, isMinusOneTimes, isImplicitProduct, isVariable, firstLeaf, customName, derivativeOrder, bracketedSides, piecewise, bracketOp, MATRICES, matrixRows } from '../common.js';
 import { firstVariable } from '../tree.js';
 import { isCustomFunction, precedenceOf, NOTATION } from '../operators.js';
 
@@ -109,19 +109,22 @@ function operation(node) {
             if (isMinusOneTimes(node)) return operation({ ...node, op: 'neg', args: [b] });
             // a name written against a bracket, P(c_i), E[X]: the bracket as written (function application, U+2061)
             const brackets = writtenBrackets(node);
-            if (brackets) return el('mrow', node, side(a, 'left') + mo('\u2061') + (bracketOp(b) === null && b.type === 'op' ? render(b) : fenced(render(b), ...brackets)));
+            const open = endsOpen(a);   // (∑ i) x
+            const left = open ? fenced(render(a)) : side(a, 'left');
+            const sides = bracketedSides(node);
+            if (brackets) return el('mrow', node, left + mo('\u2061') + (bracketOp(b) === null && b.type === 'op' ? render(b) : fenced(render(b), ...brackets)));
             // as typed, · or ×; otherwise invisible times where the product reads without a sign
-            return el('mrow', node, side(a, 'left') + mo(node.written === 'cross' ? '×' : node.written || !isImplicitProduct(a, b, bracketedSides(node)) ? '⋅' : '\u2062') + side(b, 'right'));
+            return el('mrow', node, left + mo(node.written === 'cross' ? '×' : node.written || !isImplicitProduct(a, b, { ...sides, left: sides.left || open }) ? '⋅' : '\u2062') + side(b, 'right'));
         }
         case '/':
             return el('mfrac', node, render(a) + render(b));
         case '^': {
-            const bracketBase = (needsBrackets(node, a, 'left') && !writtenBrackets(a)) || startsWithSign(a);   // E[X]^2: its own bracket
+            const bracketBase = (needsBrackets(node, a, 'left') && !raisedAsWritten(a)) || startsWithSign(a) || drawnOpen(a);   // E[X]^2: its own bracket
             if (node.written === '[]') return el('msup', node, fenced(render(a), '[', ']') + render(b));   // E[X]^2, as written
             return el('msup', node, (bracketBase || node.written === '()' ? fenced(render(a)) : render(a)) + render(b));
         }
         case '_':   // x_{i, j}: several subscripts are a list with no brackets
-            return el('msub', node, render(a) + (b.type === 'op' && b.op === '{}' ? row(commas(b.args.map(render))) : render(b)));
+            return el('msub', node, (subscriptNeedsBrackets(a) ? fenced(render(a)) : render(a)) + (b.type === 'op' && b.op === '{}' ? row(commas(b.args.map(render))) : render(b)));
         case 'neg':
             return el('mrow', node, mo(MINUS) + unary(a));
         case 'pmod':
@@ -129,7 +132,7 @@ function operation(node) {
         case 'pm':
             return el('mrow', node, mo('±') + unary(a));
         case '!':
-            return el('mrow', node, unary(a) + mo('!'));
+            return el('mrow', node, (drawnOpen(a) ? fenced(render(a)) : unary(a)) + mo('!'));
         case '\\not':
             return el('mrow', node, mo('¬') + unary(a));
         case 'sqrt':
@@ -165,7 +168,7 @@ function operation(node) {
         case 'sum':   // each term bracketed as + and · would bracket it: prod(a + b, c) is (a + b) · c
             return el('mrow', node, args.map((x, i) => (needsBrackets({ op: '+' }, x, i ? 'right' : 'left') ? fenced(render(x)) : render(x))).join(mo('+')));
         case 'prod':
-            return el('mrow', node, args.map((x, i) => (needsBrackets({ op: '*' }, x, i ? 'right' : 'left') ? fenced(render(x)) : render(x))).join(mo('⋅')));
+            return el('mrow', node, args.map((x, i) => (needsBrackets({ op: '*' }, x, i ? 'right' : 'left') || (i < args.length - 1 && endsOpen(x)) ? fenced(render(x)) : render(x))).join(mo('⋅')));
         case 'der': {
             const { n, body, by, at, variable } = derivativeOrder(node);
             const d = n > 1 ? `<msup>${mi('d')}<mn>${n}</mn></msup>` : mi('d');
@@ -210,11 +213,14 @@ function integral(args) {
     }
 }
 
+/** What a ∑, ∏ or lim is taken of: ∑ (i + 1), not ∑ i + 1. */
+const bodyOf = (f) => (bodyNeedsBrackets(f) ? fenced(render(f)) : render(f));
+
 function limit(args) {
     const [f, second, third, fourth] = args;
-    const under = (content) => `<munder>${mi('lim')}${content}</munder>` + render(f);
+    const under = (content) => `<munder>${mi('lim')}${content}</munder>` + bodyOf(f);
     switch (args.length) {
-        case 1: return mi('lim') + render(f);
+        case 1: return mi('lim') + bodyOf(f);
         case 2: {
             const v = firstVariable(f);
             const approaches = second.type === 'number' || (second.type === 'symbol' && second.value.includes('∞'));
@@ -230,9 +236,9 @@ function limit(args) {
 
 function bigOperator(symbol, args) {
     const [f, from, to] = args;
-    if (args.length === 1) return mo(symbol) + render(f);
-    if (args.length === 2) return `<munder>${mo(symbol)}${render(from)}</munder>` + render(f);
-    return `<munderover>${mo(symbol)}${render(from)}${render(to)}</munderover>` + render(f);
+    if (args.length === 1) return mo(symbol) + bodyOf(f);
+    if (args.length === 2) return `<munder>${mo(symbol)}${render(from)}</munder>` + bodyOf(f);
+    return `<munderover>${mo(symbol)}${render(from)}${render(to)}</munderover>` + bodyOf(f);
 }
 
 // Lookup tables are keyed by what people type: with no prototype, `constructor` or `toString`
