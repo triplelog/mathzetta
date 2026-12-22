@@ -43,6 +43,10 @@ const TRUTHS = [
     ['2 = 2 = 2', true], ['2 = 2 = 1', false], ['1 < 3 < 2', false], ['3 > 2 = 2', true],
     ['not 1 > 2', true], ['not 2 > 1', false], ['not 1 > 2 and 3 > 4', false], ['not 1 = 2 or 3 > 4', true],
     ['not (1 < 2) = (3 < 2)', true], ['!0 > 1', false],
+    // a comparison that ends in text is a truth too, and so is startswith
+    ['("a" = "a") = (2 < 3)', true], ['("a" = "b") = (3 < 2)', true], ['("a" = "b") = (2 < 3)', false], ['("a" ≠ "b") ≠ (2 < 3)', false],
+    ['(1 < 2) = startswith("abc", "a")', true], ['(1 < 2) = startswith("abc", "b")', false],
+    ['(2 < 1) = (3 < 2) = (1 < 2)', false], ['(2 < 1) = startswith("abc", "b") = (1 < 2)', false],   // still rows: each equals the next
 ];
 
 suite('agreement: evaluate, calculate, JavaScript and SQLite give one value', () => {

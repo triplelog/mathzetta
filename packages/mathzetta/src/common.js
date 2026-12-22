@@ -467,7 +467,7 @@ export function piecewise(node) {
 }
 
 const TRUE_OR_FALSE = new Set(['<', '>', '≤', '≥', '=', '===', '≠', '≠=', '&', '|', '\\not', '\\xor', '\\nand', '\\nor', '\\implies', '\\iff', '∈', '∉', '≈', '≡']);
-const isTrueOrFalse = (n) => (n.type === 'op' && TRUE_OR_FALSE.has(n.op)) || (n.type === 'symbol' && (n.value === 'true' || n.value === 'false'));
+const isTrueOrFalse = (n) => (n.type === 'op' && (TRUE_OR_FALSE.has(n.op) || isStartsWith(n.op))) || (n.type === 'symbol' && (n.value === 'true' || n.value === 'false'));
 
 /**
  * Must the condition of a ?: be written in brackets? Yes when it holds an `=` comparing something with a
@@ -499,12 +499,12 @@ export function expandChain(node) {
 
 /**
  * Is this = (or ≠) between a comparison and a true/false value, not a link of a chain? Yes when its right side is true or
- * false and what the comparison ends with can't be: a < b = true, (1 = 1) = (2 < 3). x = y = true stays a chain: y may be true.
+ * false and what the comparison ends with can't be: a < b = true, (1 = 1) = (2 < 3), (t = "a") = (2 < 3). x = y = true stays a chain: y may be true.
  */
 function comparesTruth(op, left, right) {
     if ((op !== '=' && op !== '≠') || !isTrueOrFalse(right)) return false;
     const middle = left.args[1];
-    return (left.op !== '=' && left.op !== '≠') || middle.type === 'number' || (middle.type === 'op' && !TRUE_OR_FALSE.has(middle.op));
+    return (left.op !== '=' && left.op !== '≠') || middle.type === 'number' || middle.type === 'string' || (middle.type === 'op' && !isTrueOrFalse(middle));
 }
 
 /** Is this node text — a string, or + joining texts? (+ on text is joining: SQL writes ||, spreadsheets &.) */

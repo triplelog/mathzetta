@@ -50,7 +50,8 @@ Outputs:
 - **Brackets that were missing:** `-(a * b)` after a `/` in SQL and text; `(∑ i) x`, `(∫ x dx)^2`, `(dy/dx)^2`,
   `(a + b)_1`, `∑ (i + 1)` and `lim (x + 1)` in LaTeX, MathML and text; a rounded number under a `/` in GLSL.
 - **An `=` between two truths compares them** in evaluate, calculate and every code output: `(1 < 2) = (2 < 3)` was
-  read as a chain. `a < b < c` and `a = b = c` still are chains.
+  read as a chain. `a < b < c` and `a = b = c` still are chains. A comparison that ends in text and `startswith` are
+  truths too: `(team = "NYA") = (HR > 30)`.
 - **Logs to base 10 and 2 are the language's own** (`Math.log10(x)`, `math.log2(x)`, `np.log10(x)`): `log10(1000)` was
   2.9999999999999996. `mod` in evaluate keeps the last digit, and `cbrt(-pi)` has a value in calculate.
 - **Too deep for a shader is an error in words** (more than 500 levels); it was a stack overflow.
