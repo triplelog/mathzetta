@@ -161,7 +161,7 @@ npm run build        # dist/ (a few seconds)
 - **`dist/`** — Inline Math with everything inside, no import map or `node_modules` needed:
   - `inlinemath.js`, `markdown.js`, `cas.js` — ES modules (shared code in `dist/chunks/`);
   - `inlinemath.global.min.js` (235 KB, 82 KB gzipped) — a classic `<script>`: `window.InlineMath`, with Inline Math and the Markdown;
-  - `inlinemath-cas.global.min.js` (568 KB, 185 KB gzipped) — the same plus the CAS (`InlineMath.mathCAS`, `casBlocks`, `stepsHTML`);
+  - `inlinemath-cas.global.min.js` (580 KB, 190 KB gzipped) — the same plus the CAS (`InlineMath.mathCAS`, `casBlocks`, `stepsHTML`);
   - `inlinemath.css` and `fonts/` — put both on the page.
 
 ```html
@@ -219,8 +219,8 @@ CAS (MathZetta CAS). Sizes, gzipped (a module with the shared chunks it imports)
 | Lite without MathZetta | `lite.external.js` 10 KB | `inlinemath-lite.external.global.min.js` 14 KB |
 | Inline Math (+ Markdown in the classic build), MathZetta inside | `inlinemath.js` 71 KB, `markdown.js` 76 KB | `inlinemath.global.min.js` 82 KB |
 | …without MathZetta | `inlinemath.external.js` **14 KB**, `markdown.external.js` 19 KB | `inlinemath.external.global.min.js` 24 KB |
-| with the CAS, MathZetta inside | `cas.js` 172 KB | `inlinemath-cas.global.min.js` 185 KB |
-| with the CAS, without MathZetta | `cas.external.js` 114 KB | `inlinemath-cas.external.global.min.js` 128 KB |
+| with the CAS, MathZetta inside | `cas.js` 177 KB | `inlinemath-cas.global.min.js` 190 KB |
+| with the CAS, without MathZetta | `cas.external.js` 119 KB | `inlinemath-cas.external.global.min.js` 132 KB |
 
 Without MathZetta, the page loads it once itself: a classic page puts a MathZetta `<script>` first —
 `mathzetta.min.js`, or the `maths-display` flavor, since speech, text and calculate are used (for

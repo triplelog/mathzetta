@@ -72,7 +72,7 @@ gaps") lists what still differs between outputs.
 ### @mathzetta/inlinemath 0.6.0
 
 Needs mathzetta ^1.7.0, and @mathzetta/cas ^0.4.0 where the CAS is used (both are inside the builds that carry them). With the
-larger CAS, `inlinemath-cas.global.min.js` is 185 KB gzipped (it was 142); the builds without it grow by 2 or 3 KB.
+larger CAS, `inlinemath-cas.global.min.js` is 190 KB gzipped (it was 142); the builds without it grow by 2 or 3 KB.
 
 - **Math in a line of Markdown sits on the text's baseline** (it was 0.1 to 0.4 em off for a fraction, a root or a sum).
 - **∪ ∩ ∈ ≤ ≥ ≈ ≠ ∇ ∂ come from the math font on every system**; some fell back to the page's own font, at another size.
@@ -132,7 +132,7 @@ one that fails. One test expectation changed (sin x·cos 2x = 0, below).
 - **Some answers are shorter than before:** ∫ of a fraction with a repeated factor (3 ln|x − 1| − 8/(x − 1): it had −3x/(x − 1)
   − 5/(x − 1)), ln(x²) = 4 (±e², not ±√(e⁴)), 2 cos²x = 1 (multiples of π/4, not arccos(√2/2)), and what `simplify` and `factor` can
   now do. A line of the steps writes a − 1/y, not a + (−1/y).
-- `dist/cas.esm.min.js` is 352 KB, 111 KB gzipped (it was 225 and 70).
+- `dist/cas.esm.min.js` is 343 KB, 108 KB gzipped (it was 225 and 70).
 
 **Fixes** from some 200,000 random problems checked against numbers (and mpmath). The steps of a problem that was
 answered correctly are the same but where a shorter way was found.
