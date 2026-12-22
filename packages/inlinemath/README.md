@@ -42,7 +42,7 @@ render(div, 'x^2', { announce: true });     // read each new step to a screen re
 view.announce('Step 2: expand');            // your own words, through the same region
 view.segments();                            // [{ text: 'x', id: 3 }, { text: 'squared', id: 5 }, …]
 view.editable({ toText, onEdit: ({ text }) => … }); // double-click a part (or F2 on it) to edit it in place
-view.destroy();                                // stop listening (handlers, keys, editing) before drawing a new view into el
+view.destroy();                             // stop listening and leave a plain drawing: call it before drawing a new view into el
 ```
 
 **Editing a part.** `view.editable({ toText })` (`import { toText } from 'mathzetta/text'`; in the
@@ -56,7 +56,9 @@ as text, the edited part's path and what was typed; `view.edit(target)` opens th
 who can't see it). Once a view listens for `'click'`, the drawing is one tab stop: the arrow keys walk its parts (Down
 into a part, Up out, Left/Right between neighbors, Home or Escape back to the whole), each part is spoken through a
 polite live region and ringed, and Enter or Space calls the click listener for the current part (`event` is then the
-KeyboardEvent). `view.focusPart(node)` moves there from code.
+KeyboardEvent). `view.focusPart(node)` moves there from code. Keys that do nothing here stay the page's: with Alt, Ctrl
+or Cmd held, or Escape on the whole expression, which closes a dialog around it. When the last click listener is taken
+off, the tab stop goes too.
 
 Inline Math needs its stylesheet on the page (the fonts are optional):
 
@@ -67,8 +69,8 @@ import '@mathzetta/inlinemath/fonts/fonts.css';    // optional: Latin Modern, th
 
 ```html
 <!-- or from the CDN -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.4/inlinemath.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.4/fonts/fonts.css">  <!-- optional -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.6/inlinemath.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.6/fonts/fonts.css">  <!-- optional -->
 ```
 
 ### Lite: drawing only
@@ -87,23 +89,28 @@ el.innerHTML = toHTML('\\frac{d}{dx} x^2 = 2x', { colors: { '2x': 'crimson' } })
 ## Try it
 
 ```bash
-npm test          # 290 checks; every input in mathzetta/test/cases/calculus.tsv
+npm test          # 300+ checks; every input in mathzetta/test/cases/calculus.tsv
 ```
 
 [inlinemath.com](https://inlinemath.com) has the live editor, steps and the gallery; its
-[Markdown](https://inlinemath.com/markdown.html) and [CAS](https://inlinemath.com/cas.html) pages are playgrounds.
+[Markdown](https://inlinemath.com/markdown) and [CAS](https://inlinemath.com/cas) pages are playgrounds.
 
 ## Files
 
 | File | What |
 | --- | --- |
-| `src/mathzetta.js`, `src/calculator.js` | The **only** imports from MathZetta (a peer dependency; in this repository, the workspace's `packages/mathzetta`): the core and speech, and the calculator, which lite leaves out. |
-| `src/draw.js`, `src/html.js`, `src/lite.js` | `toHTML` without the calculator (shared), the full build's `toHTML` (with it), and the lite entry. |
+| `src/index.js`, `src/lite.js`, `src/lite-calc.js` | The entries: everything live, drawing only, and drawing with the calculator. |
+| `src/mathzetta.js`, `src/calculator.js` | The **only** imports from MathZetta outside `cas.js` (a peer dependency; in this repository, the workspace's `packages/mathzetta`): the core and speech, and the calculator, which lite leaves out. |
+| `src/draw.js`, `src/html.js` | `toHTML` and `treeOf` (with the `colors` / `highlight` options) without the calculator, and the full build's, with it. |
 | `src/layout.js` | Turns a tree into HTML. All notation choices live here. |
 | `src/glyphs.js` | SVG paths for `( ) { } √ ∫ ∑ ∏`. Change a shape here. |
 | `src/select.js` | Picks parts by id, expression, path or test. Also `numberTree`. |
-| `src/view.js` | The live view: highlight, color, events, speech segments, step animation. |
-| `src/html.js` | `toHTML`, `treeOf`, and the `colors` / `highlight` options. |
+| `src/view.js` | The live view: highlight, color, events, the keyboard, speech segments, step animation. |
+| `src/edit.js` | The text box that opens over a part to edit it in place. |
+| `src/markdown.js` | `@mathzetta/inlinemath/markdown`: finds the math, renders the Markdown, puts the drawings back. |
+| `src/variables.js` | Saved variables: the page's store, their expressions put into other math, the inputs. |
+| `src/cas.js` | `@mathzetta/inlinemath/cas`: `{{solve(…)}}` and the other CAS blocks, `stepsHTML`. |
+| `src/escape.js` | Text as HTML. |
 | `inlinemath.css` | All the styling. The numbers marked *metric* must match the constants in layout.js. |
 
 ## How it lays math out
@@ -153,8 +160,8 @@ npm run build        # dist/ (a few seconds)
 
 - **`dist/`** — Inline Math with everything inside, no import map or `node_modules` needed:
   - `inlinemath.js`, `markdown.js`, `cas.js` — ES modules (shared code in `dist/chunks/`);
-  - `inlinemath.global.min.js` (207 KB, 71 KB gzipped) — a classic `<script>`: `window.InlineMath`, with Inline Math and the Markdown;
-  - `inlinemath-cas.global.min.js` (385 KB, 123 KB gzipped) — the same plus the CAS (`InlineMath.mathCAS`, `casBlocks`, `stepsHTML`);
+  - `inlinemath.global.min.js` (235 KB, 82 KB gzipped) — a classic `<script>`: `window.InlineMath`, with Inline Math and the Markdown;
+  - `inlinemath-cas.global.min.js` (568 KB, 185 KB gzipped) — the same plus the CAS (`InlineMath.mathCAS`, `casBlocks`, `stepsHTML`);
   - `inlinemath.css` and `fonts/` — put both on the page.
 
 ```html
@@ -176,23 +183,23 @@ Every npm release's `dist/` is on jsDelivr (and unpkg); the bundles carry MathZe
 page needs nothing else:
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.4/dist/fonts/fonts.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.4/dist/inlinemath.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.6/dist/fonts/fonts.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.6/dist/inlinemath.css">
 
 <!-- a script tag: window.InlineMath -->
-<script src="https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.4/dist/inlinemath.global.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.6/dist/inlinemath.global.min.js"></script>
 <script>document.getElementById('out').innerHTML = InlineMath.toHTML('\\frac{d}{dx} x^2');</script>
 
 <!-- or modules: inlinemath.js, markdown.js, cas.js (the CAS one holds MathZetta CAS too) -->
 <script type="module">
-  import { toHTML } from 'https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.4/dist/inlinemath.js';
-  import { markdownToHTML } from 'https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.4/dist/markdown.js';
+  import { toHTML } from 'https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.6/dist/inlinemath.js';
+  import { markdownToHTML } from 'https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.6/dist/markdown.js';
 </script>
 ```
 
-`@0.4` follows the latest 0.4.x (a 0.x range never reaches the next minor version); `@0.4.0` pins a release.
+`@0.6` follows the latest 0.6.x (a 0.x range never reaches the next minor version); `@0.6.0` pins a release.
 
-**The stylesheet is required** — the drawing is HTML laid out by `inlinemath.css` (10.5 KB, 3.2 KB
+**The stylesheet is required** — the drawing is HTML laid out by `inlinemath.css` (12.3 KB, 3.8 KB
 gzipped): without it fractions, radicals and brackets don't line up. The classic builds
 (`*.global.min.js`) carry it and add it to the page themselves (`<style id="inlinemath-css">`; a
 `<link>` to `dist/inlinemath.css` is still fine, it is only added when absent); the ES modules
@@ -207,13 +214,13 @@ CAS (MathZetta CAS). Sizes, gzipped (a module with the shared chunks it imports)
 
 | | ES module | classic `<script>` (`window.InlineMath`) |
 |---|---|---|
-| Lite (drawing only), MathZetta inside | `lite.js` 42 KB | `inlinemath-lite.global.min.js` 43 KB |
-| Lite with the calculator (`{{…}}` worked out) | `lite-calc.js` 58 KB | `inlinemath-lite-calc.global.min.js` 60 KB |
-| Lite without MathZetta | `lite.external.js` 9 KB | `inlinemath-lite.external.global.min.js` 12 KB |
-| Inline Math (+ Markdown in the classic build), MathZetta inside | `inlinemath.js` 62 KB, `markdown.js` 66 KB | `inlinemath.global.min.js` 71 KB |
-| …without MathZetta | `inlinemath.external.js` **13 KB**, `markdown.external.js` 17 KB | `inlinemath.external.global.min.js` 21 KB |
-| with the CAS, MathZetta inside | `cas.js` 113 KB | `inlinemath-cas.global.min.js` 123 KB |
-| with the CAS, without MathZetta | `cas.external.js` 62 KB | `inlinemath-cas.external.global.min.js` 74 KB |
+| Lite (drawing only), MathZetta inside | `lite.js` 49 KB | `inlinemath-lite.global.min.js` 51 KB |
+| Lite with the calculator (`{{…}}` worked out) | `lite-calc.js` 67 KB | `inlinemath-lite-calc.global.min.js` 69 KB |
+| Lite without MathZetta | `lite.external.js` 10 KB | `inlinemath-lite.external.global.min.js` 14 KB |
+| Inline Math (+ Markdown in the classic build), MathZetta inside | `inlinemath.js` 71 KB, `markdown.js` 76 KB | `inlinemath.global.min.js` 82 KB |
+| …without MathZetta | `inlinemath.external.js` **14 KB**, `markdown.external.js` 19 KB | `inlinemath.external.global.min.js` 24 KB |
+| with the CAS, MathZetta inside | `cas.js` 172 KB | `inlinemath-cas.global.min.js` 185 KB |
+| with the CAS, without MathZetta | `cas.external.js` 114 KB | `inlinemath-cas.external.global.min.js` 128 KB |
 
 Without MathZetta, the page loads it once itself: a classic page puts a MathZetta `<script>` first —
 `mathzetta.min.js`, or the `maths-display` flavor, since speech, text and calculate are used (for
@@ -228,7 +235,7 @@ map (every name can point at the one MathZetta bundle). The fonts are 94 KB more
                "mathzetta/calculate": "https://cdn.jsdelivr.net/npm/mathzetta@1/build/mathzetta.esm.min.js" } }
 </script>
 <script type="module">
-  import { toHTML } from 'https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.4/dist/inlinemath.external.js';
+  import { toHTML } from 'https://cdn.jsdelivr.net/npm/@mathzetta/inlinemath@0.6/dist/inlinemath.external.js';
 </script>
 ```
 
@@ -277,17 +284,22 @@ el.innerHTML = markdownToHTML(text, { blocks: casBlocks() }); // {{solve(…)}},
   is in the Markdown (`detail.start`, `detail.end`, `detail.raw`; for a part drawn from a
   variable saved in the same text, where it was saved), so an editor beside it can select it.
   `extractMath` gives every piece's `start` and `end` too.
-- **Dollars:** a `$` is math only when it looks like it (Pandoc's rule): "$5 and $10"
-  stays text, and `\$` is a dollar sign. Code spans and fences are left alone.
+- **Dollars:** a `$` is math only when it looks like it. Pandoc's rule: no space after the opening `$`,
+  none before the closing one, and no digit after that, so "$5 and $10" stays text. One rule more: a
+  `$` with a space before it starts new math and never closes any, so in "$5 and shipping is $x$" only
+  x is math. `\$` is a dollar sign. Code spans and fences are left alone.
 - **Bad math:** math that doesn't read is shown as written, marked, with the reason as
   its tooltip.
+- **Limits:** so that a few short definitions can't fill the page's memory, saved variables written out may
+  add 10,000 parts (numbers, letters, operations) to one formula and 100,000 to a text. A formula past that is
+  marked like bad math, with the reason.
 - **The Markdown:** a small built-in renderer — headings, emphasis, links, images, lists,
   quotes, code, tables, rules. Raw HTML is shown as text unless `html: true`, and
   `javascript:` links are dropped. `render: (md) => html` uses another renderer
   (marked, markdown-it); the math is taken out first and put back into its output.
 - **Options:** `math` passes options to every drawing (`fnParens`, `colors` …);
   `delimiters` picks which marks count.
-- **Playground:** [inlinemath.com/markdown.html](https://inlinemath.com/markdown.html), an editor with a live preview.
+- **Playground:** [inlinemath.com/markdown](https://inlinemath.com/markdown), an editor with a live preview.
 
 ## The CAS: `@mathzetta/inlinemath/cas`
 
@@ -311,7 +323,7 @@ Block functions: `simplify`, `expand`, `factor`, `cancel`, `diff(f, x[, n])`,
 explanation. `mathCAS({ rules, names })` uses rule files of your own;
 `mathCAS({ complex: true })` makes i the imaginary unit (and reads Re, Im, conj,
 arg; the conjugate is drawn with an overline). Pages map
-`@mathzetta/cas/engine` and `@mathzetta/cas` in their import map ([inlinemath.com/cas.html](https://inlinemath.com/cas.html) is a
+`@mathzetta/cas/engine` and `@mathzetta/cas` in their import map ([inlinemath.com/cas](https://inlinemath.com/cas) is a
 playground: any input, any operation, detail level, and a live rule editor).
 
 ## What still needs doing

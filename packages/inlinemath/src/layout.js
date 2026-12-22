@@ -20,10 +20,11 @@
 
 import {
     GREEK, needsBrackets, unaryNeedsBrackets, isMinusOneTimes, isImplicitProduct, isVariable,
-    firstLeaf, customName, derivativeOrder, bracketedSides, bracketOp, firstVariable,
+    firstLeaf, customName, derivativeOrder, bracketedSides, bracketOp, raisedAsWritten, firstVariable,
     isCustomFunction, precedenceOf, toAudioSpeech, MATRICES, matrixRows, operator,
 } from './mathzetta.js';
 import { svg } from './glyphs.js';
+import { escape } from './escape.js';
 
 // Metrics, in em. They match inlinemath.css; change both together.
 const LH = 0.8;        // a line of text: height above the baseline (line-height 1)
@@ -61,6 +62,11 @@ const CALLS = { atan2: 'atan2', max: 'max', min: 'min', gcd: 'gcd', mean: 'mean'
 
 const GROUPS = { '()': ['(', ')'], '[]': ['[', ']'], '{}': ['{', '}'], '(]': ['(', ']'], '[)': ['[', ')'] };
 const BIG_OPERATORS = ['int', 'lim', '\\sumidx', '\\prodidx'];   // a body after them takes in whatever follows
+/**
+ * Signs Latin Modern Roman has no glyph for. Left to the page's fallbacks each came from a different font (∪ from
+ * one, ∩ from another, twice the size): they are set in a math font, as the notation signs are.
+ */
+const MATH_FONT = /^[∪∩∈∉∧∨⊕↑↓⇒⇔≤≥≈≡≠∇∂ℓ∅]$/;
 const LATEX_SYMBOLS = { '\\partial': '∂', '\\nabla': '∇', '\\ell': 'ℓ', '\\infty': '∞', '\\emptyset': '∅' };
 
 /** Custom functions drawn as decorations: \boxed{x} parses as boxed(x). */
@@ -112,7 +118,6 @@ export const DEFAULTS = {
     style: null,             // (node) => 'css' inline style for a node's element
 };
 
-const escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const em = (x) => `${+x.toFixed(3)}em`;
 const box = (html, h = LH, d = LD) => ({ html, h, d });
 
@@ -187,8 +192,9 @@ class Layout {
         return b;
     }
     /** Binary operator and relation signs carry the spacing around them. */
-    bin(s) { return this.text('bin', s); }
-    rel(s) { return this.text('rel', s); }
+    bin(s) { return this.text(MATH_FONT.test(s) ? 'bin alt' : 'bin', s); }
+    rel(s) { return this.text(MATH_FONT.test(s) ? 'rel alt' : 'rel', s); }
+    ord(s) { return this.text(MATH_FONT.test(s) ? 'ord alt' : 'ord', s); }
     punct(s) { return this.text('punct', s); }
     word(s) { return this.text('word', s); }
 
@@ -236,7 +242,7 @@ class Layout {
     symbol(v) {
         if (GREEK[v]) v = GREEK[v];
         if (v === BLANK) return this.text('ord', '');
-        if (LATEX_SYMBOLS[v]) return this.text('ord', LATEX_SYMBOLS[v]);   // a null-prototype table: toString is a name
+        if (LATEX_SYMBOLS[v]) return this.ord(LATEX_SYMBOLS[v]);   // a null-prototype table: toString is a name
         if (v === '\\+' || v === '\\-') return this.text('ord', v[1]);
         if (v === '-∞') return this.text('ord', MINUS + '∞');
         if (/^[A-Za-z]$/.test(v) || /^[α-ω]$/.test(v)) return this.text('var', v);
@@ -247,7 +253,7 @@ class Layout {
         if (v === '\\max' || v === '\\min') return this.text('name', v.slice(1));   // \max_{a ∈ A} Q
         if (/^\\[A-Za-z]+$/.test(v)) return this.text('name unknown', v);   // a command MathZetta doesn't know: as typed, so it shows
         if (/^[A-Za-z]{2,}$/.test(v)) return this.text('name', v);   // upright, like \mathrm
-        return this.text('ord', v);
+        return this.ord(v);
     }
 
     // ---- operations -----------------------------------------------------------
@@ -301,10 +307,8 @@ class Layout {
                 return wrap(this.fraction(node, ctx));
             case '^':
                 return wrap(this.power(node, ctx));
-            case '_': {   // (a + b)₁ keeps its brackets
-                const compound = bracketOp(a) && precedenceOf(bracketOp(a)) < 100;
-                return wrap(this.script(compound ? this.fence(r(a)) : r(a, { forceParens: true }), null, ctx, this.subscript(b, { ...ctx, level: ctx.level + 1 })));
-            }
+            case '_':
+                return wrap(this.script(this.subscripted(a, ctx), null, ctx, this.subscript(b, { ...ctx, level: ctx.level + 1 })));
             case 'neg':
                 return wrap(row(this.text('sign', MINUS), unaryNeedsBrackets(op, a) ? this.fence(r(a)) : r(a, { before: ctx.before })));
             case 'pm':
@@ -314,7 +318,7 @@ class Layout {
             case '\\not':
                 return wrap(row(this.text('sign', '¬'), unaryNeedsBrackets(op, a) ? this.fence(r(a)) : r(a)));
             case 'pmod':
-                return wrap(row(r(a), this.fence(row(this.word('mod'), this.text('space', ''), r(b)))));
+                return wrap(row(r(a), this.text('space', ''), this.fence(row(this.word('mod'), this.text('space', ''), r(b)))));
             case 'sqrt':
                 return wrap(this.radical(r(a)));
             case 'root':
@@ -369,6 +373,12 @@ class Layout {
         return starts && !b.fenced ? this.fence(b) : b;
     }
 
+    /** What a subscript is on: (a + b)₁ and (a + b)₁² keep their brackets. */
+    subscripted(a, ctx) {
+        const inner = { ...ctx, before: false, leftFactor: false };
+        return isCompound(a) || a.op === 'der' ? this.fence(this.render(a, { ...inner, forceParens: false })) : this.render(a, { ...inner, forceParens: true });
+    }
+
     /** What is written under a name: x_{i, j}, several subscripts, is a list with no brackets around it. */
     subscript(b, ctx) {
         return b.op === '{}' && b.args.length ? this.wrap(b, ['op', 'op-set'], this.list(b.args, ctx)) : this.render(b, ctx);
@@ -383,7 +393,7 @@ class Layout {
         const [a, b] = node.args;
         if (isMinusOneTimes(node)) return row(this.text('sign', MINUS), unaryNeedsBrackets('neg', b) ? this.fence(this.render(b, ctx)) : this.render(b, ctx));
         const sides = bracketedSides(node);
-        if (BIG_OPERATORS.includes(a.op)) sides.left = true;   // (∑ i)·x: the sum's body would take in the x
+        if (BIG_OPERATORS.includes(a.op) || takesWhatFollows(a)) sides.left = true;   // (∑ i)·x: the sum's body would take in the x
         // a name written against a bracket, P(c_i), E[X], d(g, x_i): the bracket as written (MathZetta's node.written)
         const brackets = writtenBrackets(node);
         if (brackets) {
@@ -400,7 +410,8 @@ class Layout {
         // A thin space before a function name: 2 sin x, x² ln x.
         // 85 mi, 3 apples: a number before a word is set apart by a space, not a dot; so is what follows max_x or argmin_θ
         const unit = !node.written && ((a.type === 'number' && isWord(b)) || isOperatorName(a));
-        const join = unit ? box(this.el('fnspace', '')) : !implicit ? this.bin(node.written === 'cross' ? '×' : '·') : box(this.el(nextIsCall ? 'fnspace' : 'times', ''));
+        const join = !node.written && (isPhrase(factorAt(a, 1)) || isPhrase(factorAt(b, 0))) ? box(this.el('space', ''))
+            : unit ? box(this.el('fnspace', '')) : !implicit ? this.bin(node.written === 'cross' ? '×' : '·') : box(this.el(nextIsCall ? 'fnspace' : 'times', ''));
         return row(left, join, right);
     }
 
@@ -418,7 +429,7 @@ class Layout {
         }
         if (power) name = this.script(name, power, ctx);
         if (op === 'log') name = this.script(name, null, ctx, this.render(args[0], { level: ctx.level + 1 }));
-        const bare = this.o.fnParens === 'auto' && !ctx.forceParens && !ctx.before && isSimpleArgument(arg);
+        const bare = this.o.fnParens === 'auto' && !ctx.forceParens && !ctx.before && isSimpleArgument(arg) && !showsSign(arg);
         const body = this.render(arg, { ...ctx, forceParens: false, before: false });
         return row(name, bare ? row(box(this.el('fnspace', '')), body) : this.fence(body));
     }
@@ -496,14 +507,14 @@ class Layout {
         }
         if (a.op === '_') {
             const sub = this.subscript(a.args[1], up);
-            return this.wrap(a, ['op', 'op-subscript'], this.script(this.render(a.args[0], { ...ctx, forceParens: true }), exponent(), ctx, sub));
+            return this.wrap(a, ['op', 'op-subscript'], this.script(this.subscripted(a.args[0], ctx), exponent(), ctx, sub));
         }
         // (sin x)^{1/2}: a named function keeps its own name outside the brackets only as sin²x.
         if (writtenBrackets(node)) return this.script(this.fence(this.render(a, { ...ctx, forceParens: false }), ...writtenBrackets(node)), exponent(), ctx);   // E[X]², as written
-        // E[X]², P(cᵢ)²: a name with its bracket (a product MathZetta marked) is bracket enough
-        const ownBracket = a.type === 'op' && a.op === '*' && Boolean(writtenBrackets(a));
+        // E[X]², P(cᵢ)²: a name with its bracket (a product MathZetta marked) is bracket enough; (x(y/2))² is not x(y/2)²
+        const ownBracket = raisedAsWritten(a);
         const fenceBase = (needsBrackets(node, a, 'left') && !ownBracket) || (a.type === 'number' && a.value.startsWith('-')) || a.op === '/' || NAMED.includes(a.op)
-            || BIG_OPERATORS.includes(a.op);   // (∫x dx)², (∑ i)²: the exponent would sit on the body
+            || BIG_OPERATORS.includes(a.op) || a.op === 'der';   // (∫x dx)², (∑ i)², (dy/dx)², (d/dx sin x)²: the exponent would sit on the body, or on the dy
         const base = fenceBase ? this.fence(this.render(a, ctx)) : this.render(a, { ...ctx, forceParens: true });
         return this.script(base, exponent(), ctx);
     }
@@ -611,9 +622,8 @@ class Layout {
         const top = (rest) => row(power() ? this.script(d(), power(), inner) : d(), rest || []);
         const k = ctx.level > 0 || ctx.inFraction || !this.o.display ? 0.8 : 1;
         if (variable) return this.stack(top(this.render(body, inner)), dx, true, k);
-        const compound = bracketOp(body) && precedenceOf(bracketOp(body)) < 100;
         const [open, close] = this.o.derivativeBrackets === '(' ? ['(', ')'] : ['[', ']'];
-        const after = compound ? this.fence(this.render(body, ctx), open, close) : this.render(body, ctx);
+        const after = isCompound(body) ? this.fence(this.render(body, ctx), open, close) : this.render(body, ctx);
         return row(this.stack(top(), dx, true, k), after);
     }
 
@@ -773,6 +783,35 @@ function isSimpleArgument(node, inScript = false) {
     }
     return false;
 }
+
+/**
+ * Is this product drawn with a sign or a bracket in it: 2 · 3, x · 2, a × b, 2(x · y)? Then a function needs its own
+ * brackets: sin(x · 2), as sin x · 2 is (sin x) · 2.
+ */
+function showsSign(node) {
+    if (node.op !== '*') return false;
+    if (writtenBrackets(node)) return node.args.some(showsSign);
+    const sides = bracketedSides(node);
+    return Boolean(node.written) || sides.left || sides.right || !isImplicitProduct(...node.args, sides) || node.args.some(showsSign);
+}
+
+/** Drawn as several pieces side by side (a + b, 2x, x²): what stands next to it or under it needs brackets to hold them together. */
+const isCompound = (node) => Boolean(bracketOp(node)) && precedenceOf(bracketOp(node)) < 100;
+
+/** Does what this ends with take in a factor written after it? 2 ∑ i, lim f, and d/dx sin x (not dy/dx, d/dx [x²] or a derivative at a point). */
+function takesWhatFollows(node) {
+    if (node.op === '*') return !bracketedSides(node).right && takesWhatFollows(node.args[1]);
+    if (node.op === 'neg') return takesWhatFollows(node.args[0]);
+    if (node.op !== 'der') return ['lim', '\\sumidx', '\\prodidx'].includes(node.op);
+    const { variable, body, at } = derivativeOrder(node);
+    return !variable && !at && !isCompound(body);
+}
+
+/** Words set beside math, not multiplied with it: \text{ is odd}, \text{if }, \text{ or }. A name of one word, rate or speed, keeps its dot: rate · t. */
+const CONNECTIVES = /^(if|when|where|for|and|or|but|not|then|else|otherwise|given|with|such|that|as|is|are|in|on|of|to|from|by|at|so|since|because|while|all|any|every|each|some)$/;
+const isPhrase = (node) => node.type === 'string' || (node.type === 'symbol' && (/\s/.test(node.value) || CONNECTIVES.test(node.value)));
+/** The first (0) or last (1) factor of a product, the one its neighbor stands next to; anything else is its own. */
+const factorAt = (node, side) => (node.op === '*' ? factorAt(node.args[side], side) : node);
 
 const STATEMENTS = ['=', '===', '≠', '≠=', '<', '>', '≤', '≥', '≈', '≡', '∈', '∉'];
 /** An equation or inequality, or such statements joined by or / and. */

@@ -18,8 +18,9 @@
  * redraws everything that uses it.
  *
  * A $ is math only when it looks like it (Pandoc's rule): the opening $ is not
- * followed by a space, the closing $ is not after a space or before a digit, so
- * "$5 and $10" stays text. \$ is a dollar sign. Code spans and fences are left alone.
+ * followed by a space, the closing $ is not after a space or before a digit, and no other $
+ * after a space comes between them, so "$5 and $10" stays text and in "$5 and shipping is $x$"
+ * only x is math. \$ is a dollar sign. Code spans and fences are left alone.
  * Math that doesn't read is shown as written, marked, with the reason as its title.
  *
  * The Markdown is a small built-in renderer (headings, emphasis, links, images,
@@ -30,10 +31,11 @@
 
 import { toHTML, treeOf } from './html.js';
 import { calculate } from './calculator.js';
-import { nameOf, bare, substitute, unexpand, inputOf, EXPRESSIONS, variables as pageVariables } from './variables.js';
-import { toPostfix } from './mathzetta.js';
+import { nameOf, bare, substitute, unexpand, inputOf, EXPRESSIONS, MAX_PARTS_IN_TEXT, variables as pageVariables } from './variables.js';
+import { toPostfix, walk } from './mathzetta.js';
 import { numberTree, select, pathOf, nodeAt } from './select.js';
 import { openEditor, replaceAt } from './edit.js';
+import { escape, unescape } from './escape.js';
 
 export { createVariables, variables, Variables } from './variables.js';
 
@@ -58,6 +60,9 @@ export function extractMath(markdown, { delimiters = ['$$', '$', '\\[', '\\('] }
   const atLineStart = (k) => k === 0 || s[k - 1] === '\n';
   const code = indentedCode(s);   // start → end of each indented code block: math there is code too
   let noCloser = -1;   // no $ closes inline math before this index (it doesn't depend on where the math opened)
+  const closer = backtickRuns(s);
+  let paragraphEnd = -1;
+  const unclosed = new Map();   // see fenceAt
   const never = new Set();   // \) or \] found nowhere ahead: looked for once, not at every \( that follows
   const keep = (source, display, raw) => {
     math.push({ source, display, raw, start: i, end: i + raw.length });
@@ -70,34 +75,28 @@ export function extractMath(markdown, { delimiters = ['$$', '$', '\\[', '\\('] }
       continue;
     }
     // a fenced code block: copied as is, except ```math, which is display math
-    if (atLineStart(i)) {
-      const fence = /^( {0,3})(`{3,}|~{3,})([^\n]*)\n?/.exec(s.slice(i));
-      if (fence) {
-        const marker = fence[2];
-        const closeRe = new RegExp(`\\n {0,3}${marker[0] === '`' ? '`' : '~'}{${marker.length},}[ \\t]*(?=\\n|$)`);
-        const rest = s.slice(i + fence[0].length);
-        const end = closeRe.exec(`\n${rest}`);
-        const body = end ? rest.slice(0, Math.max(0, end.index - 1)) : rest;
-        const length = fence[0].length + (end ? end.index - 1 + end[0].length : rest.length);
-        const raw = s.slice(i, i + length);
-        if (fence[3].trim() === 'math') out += keep(body, true, raw);
-        else out += raw;
-        i += length;
-        continue;
-      }
+    const fence = atLineStart(i) ? fenceAt(s, i, unclosed) : null;
+    if (fence) {
+      out += fence.prefix;   // the quote or list it is in goes on
+      i += fence.prefix.length;
+      const raw = s.slice(i, fence.end);
+      out += fence.info.trim() === 'math' ? keep(fence.body, true, raw) : raw;
+      i = fence.end;
+      continue;
     }
     const c = s[i];
-    // a code span: as many backticks to close it as opened it
+    // a code span: as many backticks to close it as opened it, in the same paragraph
     if (c === '`') {
-      const run = /^`+/.exec(s.slice(i))[0];
-      const close = s.indexOf(run, i + run.length);
-      if (close > -1) {
-        out += s.slice(i, close + run.length);
-        i = close + run.length;
-        continue;
+      let end = i + 1;
+      while (s[end] === '`') end++;
+      if (paragraphEnd < end) {
+        BLANK_LINE.lastIndex = end;
+        paragraphEnd = BLANK_LINE.exec(s)?.index ?? s.length;
       }
-      out += run;
-      i += run.length;
+      const close = closer(end, end - i);
+      if (close > -1 && close < paragraphEnd) end = close + end - i;
+      out += s.slice(i, end);
+      i = end;
       continue;
     }
     if (c === '\\') {
@@ -140,9 +139,70 @@ export function extractMath(markdown, { delimiters = ['$$', '$', '\\[', '\\('] }
   return { text: out, math };
 }
 
+const BLANK_LINE = /\n[ \t]*\n/g;
+
 /**
- * The $ that closes inline math opened before `from`: not after a space, not before a digit, within the paragraph.
- * @returns {{ end: number, stop: number }} end -1 if none; stop: where the search ended (code, a blank line, the end)
+ * Where the code span opened by a run of `length` backticks closes: at the next run just as long, starting at or
+ * after `from` (-1: there is none). Asked from left to right, so however many runs a text has, each is passed once.
+ */
+function backtickRuns(s) {
+  const starts = new Map();   // length → where the runs that long start
+  for (const m of s.matchAll(/`+/g)) {
+    if (!starts.has(m[0].length)) starts.set(m[0].length, { at: 0, list: [] });
+    starts.get(m[0].length).list.push(m.index);
+  }
+  return (from, length) => {
+    const runs = starts.get(length);
+    if (!runs) return -1;
+    while (runs.at < runs.list.length && runs.list[runs.at] < from) runs.at++;
+    return runs.list[runs.at] ?? -1;
+  };
+}
+
+/** An opening code fence: what it stands behind (quotes, list markers, spaces), the marker, the rest of the line. */
+const FENCE = /((?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*)(`{3,}|~{3,})([^\n]*)/y;
+
+/**
+ * The fenced code block that opens on the line starting at `i`, or null. One on its own that is never closed runs to
+ * the end of the text; one in a quote or a list has to be closed inside it to count (`unclosed` remembers, for each
+ * kind of marker, a search that found nothing and how far it got: the fences after it in that stretch find nothing either).
+ * @returns {{ prefix: string, info: string, body: string, end: number } | null}
+ */
+function fenceAt(s, i, unclosed) {
+  FENCE.lastIndex = i;
+  const m = FENCE.exec(s);
+  if (!m) return null;
+  const [line, prefix, marker, info] = m;
+  const nested = !/^ {0,3}$/.test(prefix);
+  const failed = unclosed.get(marker[0]);
+  if (nested && failed && i < failed.until && marker.length >= failed.length) return null;
+  const quotes = prefix.split('>').length - 1;
+  const inQuotes = new RegExp(`^(?:[ \\t]*>){${quotes}} ?`);
+  const closes = new RegExp(`^${nested ? '[ \\t]*' : ' {0,3}'}${marker[0]}{${marker.length},}[ \\t]*$`);
+  const body = [];
+  let at = i + line.length + 1;
+  while (at <= s.length) {
+    const newline = s.indexOf('\n', at);
+    const end = newline < 0 ? s.length : newline;
+    let text = s.slice(at, end);
+    if (quotes) {
+      const quoted = inQuotes.exec(text);
+      if (!quoted) break;   // the quote ends here, and the fence with it
+      text = text.slice(quoted[0].length);
+    }
+    if (closes.test(text)) return { prefix, info, body: body.join('\n'), end };
+    body.push(text);
+    at = end + 1;
+  }
+  if (!nested) return { prefix, info, body: body.join('\n'), end: s.length };
+  unclosed.set(marker[0], { length: marker.length, until: at });
+  return null;
+}
+
+/**
+ * The $ that closes inline math opened before `from`: not after a space, not before a digit, within the paragraph,
+ * and before any $ that has a space in front of it (that one opens math of its own: "$5 and shipping is $x$").
+ * @returns {{ end: number, stop: number }} end -1 if none; stop: where the search ended (code, a blank line, such a $, the end)
  */
 function closingDollar(s, from) {
   for (let j = from; j < s.length; j++) {
@@ -150,7 +210,8 @@ function closingDollar(s, from) {
     if (c === '\\') { j++; continue; }
     if (c === '`') return { end: -1, stop: j };   // math doesn't run into code
     if (c === '\n' && /^\n[ \t]*\n/.test(s.slice(j, j + 64))) return { end: -1, stop: j };
-    if (c === '$' && !/\s/.test(s[j - 1]) && !/\d/.test(s[j + 1] ?? '') && s[j + 1] !== '$') return { end: j, stop: j };
+    if (c === '$' && /\s/.test(s[j - 1])) return { end: -1, stop: j };
+    if (c === '$' && !/\d/.test(s[j + 1] ?? '') && s[j + 1] !== '$') return { end: j, stop: j };
   }
   return { end: -1, stop: s.length };
 }
@@ -182,8 +243,6 @@ function indentedCode(s) {
 }
 
 // ---- drawing the math --------------------------------------------------------------------
-
-const escape = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** A definition: r = 3, g = 9.81 (a single name on the left) — remembered as a number for {{…}}. */
 const DEFINITION = /^\s*([A-Za-z\u0370-\u03ff](?:_\{?\w+\}?)?)\s*=\s*([^=<>≤≥]+)$/;
@@ -252,12 +311,20 @@ function drawAll(markdown, options, store, owner) {
     const mine = new Map();
     const inputs = new Set();
     const trees = [];   // each piece's drawn tree, for finding what a double-click landed on
-    // the saved variables' values, for {{…}}: worked out until nothing more can be (B := 2A before A := 3)
+    const room = { left: MAX_PARTS_IN_TEXT };   // for what the saved variables add to all of the drawings
+    // the names (re)defined since a {{…}} last looked: only these, and what uses them, are worked out again
+    const stale = new Set([...Object.keys(numbers), ...defs.keys()]);
     const refresh = () => {
-        for (const k of Object.keys(scope)) delete scope[k];
-        Object.assign(scope, numbers);
-        for (const name of defs.keys()) delete scope[name];   // x^2 has no value: {{A}} draws A, drawn as x^2
-        let pending = [...defs.values()];
+        for (const name of stale) {   // a Set is walked to the names added on the way
+            delete scope[name];
+            delete expressions[name];
+            written.delete(name);
+            if (!defs.has(name)) scope[name] = numbers[name];
+            for (const def of defs.values()) if (namesIn(def).has(name)) stale.add(def.name);
+        }
+        // values: worked out until nothing more can be (B := 2A before A := 3); x^2 has none, so {{A}} draws A, drawn as x^2
+        let pending = [...defs.values()].filter((def) => stale.has(def.name));
+        stale.clear();
         while (pending.length) {
             const left = pending.filter((def) => {
                 try {
@@ -275,20 +342,44 @@ function drawAll(markdown, options, store, owner) {
             if (left.length === pending.length) break;
             pending = left;
         }
-        // and their expressions, for a CAS block: {{diff(f, x)}} differentiates what f stands for
-        const expressions = {};
+    };
+    // every name a definition's text holds (A_1 is A, 1 and A_1; f(x) holds f): when one of them changes, so may its value
+    const names = new Map();
+    const namesIn = (def) => {
+        if (!names.has(def)) {
+            const found = new Set();
+            try {
+                walk(treeOf(textOf(def)), (n) => {
+                    if (n.type === 'symbol') found.add(n.value);
+                    else if (n.type === 'op' && n.op.startsWith('\\:')) found.add(n.op.slice(2));
+                    else if (nameOf(n) !== null) found.add(nameOf(n));
+                });
+            } catch {
+                // an input holding something that doesn't read has no value, whatever changes
+            }
+            names.set(def, found);
+        }
+        return names.get(def);
+    };
+    // the saved variables' expressions, for a CAS block: {{diff(f, x)}} differentiates what f stands for. Written when one is read.
+    const expressions = {};
+    const written = new Set();
+    Object.defineProperty(scope, EXPRESSIONS, { enumerable: true, get() {
         const plain = lookupFor({});
+        const space = { left: MAX_PARTS_IN_TEXT };
         for (const name of defs.keys()) {
+            if (written.has(name)) continue;
+            written.add(name);
             const tree = plain(name);
             if (!tree) continue;
             try {
-                expressions[name] = toPostfix(substitute(tree, (n) => (n === name ? null : plain(n))).tree);
+                expressions[name] = toPostfix(substitute(tree, (n) => (n === name ? null : plain(n)), space).tree);
             } catch {
-                // an expression that can't be written as postfix: the CAS sees the name
+                // an expression that can't be written as postfix, or is too long: the CAS sees the name
             }
         }
-        scope[EXPRESSIONS] = expressions;
-    };
+        return expressions;
+    } });
     const lookupFor = (drawOpts) => {
         const trees = new Map();
         return (name) => {
@@ -307,15 +398,9 @@ function drawAll(markdown, options, store, owner) {
         };
     };
 
-    // worked out only when a {{…}} block will read them: a page of 200 definitions and no blocks is not 200 recalculations
-    let stale = true;
-
     const drawItem = (item, i) => {
         const { source, display } = item;
-        if (stale && source.includes('{{')) {
-            refresh();
-            stale = false;
-        }
+        if (stale.size && source.includes('{{')) refresh();   // not before a block will read them
         const cls = display ? 'mv-md-display' : 'mv-md-math';
         const wrap = (html, extra = '') => `<span class="${cls}${extra}" data-mv-md="${i}">${html}</span>`;
         try {
@@ -333,8 +418,9 @@ function drawAll(markdown, options, store, owner) {
                     html = hidden ? control : `${toHTML(save.lhs, drawOpts)}<span class="mv-md-assign" aria-hidden="true">≔</span>${control}`;
                     inputs.add(i);
                 } else {
-                    const rhs = substitute(treeOf(save.rhs, drawOpts), lookupFor(drawOpts)).tree;
+                    const read = treeOf(save.rhs, drawOpts);   // hidden or not, it has to read
                     if (!hidden) {
+                        const rhs = substitute(read, lookupFor(drawOpts), room).tree;
                         const tree = numberTree({ type: 'op', op: '=', args: [bare(treeOf(save.lhs)), rhs.id === undefined ? rhs : bare(rhs)] });
                         trees[i] = tree;
                         html = asDefinition(toHTML(tree, drawOpts), drawOpts.prefix);
@@ -343,15 +429,16 @@ function drawAll(markdown, options, store, owner) {
                 defs.delete(name);
                 defs.set(name, def);
                 mine.set(name, def);
-                stale = true;
+                stale.add(name);
                 if (hidden && !input) return '';
                 return wrap(html, input ? ' mv-md-input-def' : '');
             }
-            const { tree, changed } = substitute(treeOf(source, drawOpts), lookupFor(drawOpts));
+            const { tree, changed } = substitute(treeOf(source, drawOpts), lookupFor(drawOpts), room);
             if (changed) numberTree(tree);
             trees[i] = tree;
             const html = toHTML(tree, drawOpts);
-            if (!changed && options.define !== false && define(source, numbers, defs)) stale = true;
+            const known = !changed && options.define !== false ? define(source, numbers, defs) : null;
+            if (known !== null) stale.add(known);
             return wrap(html);
         } catch (error) {
             return `<span class="mv-md-error" data-mv-md="${i}" title="${escape(error.message)}"><code>${escape(item.raw)}</code></span>`;
@@ -361,23 +448,23 @@ function drawAll(markdown, options, store, owner) {
     return { text, math, drawn, defs: mine, inputs, trees };
 }
 
-/** $r = 3$ (or $A = \\begin{pmatrix}…$): remember r (exactly, as the calculator's text) for later {{…}} — unless r is a saved variable. */
+/** $r = 3$ (or $A = \\begin{pmatrix}…$): remember r (exactly, as the calculator's text) for later {{…}} — unless r is a saved variable. Its name, or null. */
 function define(source, numbers, saved) {
     const m = DEFINITION.exec(source);
-    if (!m || /\{\{/.test(m[2])) return false;
+    if (!m || /\{\{/.test(m[2])) return null;
     const name = m[1].replace(/[{}]/g, '');
-    if (saved.has(name)) return false;
+    if (saved.has(name)) return null;
     try {
         const r = calculate(m[2], numbers);
         // a number, or a matrix (or list), as for saved variables
         if (typeof r.value === 'number' || typeof r.value === 'bigint' || Array.isArray(r.value)) {
             numbers[name] = r.exact ? r.text : r.value;
-            return true;
+            return name;
         }
     } catch {
         // not a number (x = y + 1): nothing to remember
     }
-    return false;
+    return null;
 }
 
 // ---- the Markdown renderer ----------------------------------------------------------------
@@ -386,7 +473,6 @@ const SAFE_URL = /^(https?:|mailto:|#|\/|\.{0,2}\/|[^:]*$)/i;
 const safeUrl = (u) => (SAFE_URL.test(u.trim()) ? escape(u.trim()) : '#');
 
 const HELD = /\uE002(\d+)\uE003/g;
-const unescape = (t) => t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /**
  * Inline Markdown: code, links, images, emphasis, breaks. Placeholders pass through. `parts` is shared with
@@ -399,11 +485,25 @@ function inline(text, options, sourceOf, parts = []) {
   };
   // an attribute or address: what was held there as its text (a\_b is a_b), math as typed — then escaped once
   const plain = (s) => unescape(sourceOf(s).replace(HELD, (_, n) => (parts[Number(n)] ?? '').replace(/<[^>]*>/g, '')));
-  let t = text;
-  // code spans (math placeholders inside are written back as their source)
-  t = t.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, run, code) => hold(`<code>${escape(sourceOf(code.trim()))}</code>`));
-  // backslash escapes
-  t = t.replace(/\\([\\`*_{}[\]()#+\-.!|~$<>"'])/g, (_, ch) => hold(escape(ch)));
+  // code spans (math placeholders inside are written back as their source) and backslash escapes, together from the left:
+  // in code a \ is a \, and \` opens no code
+  const closer = backtickRuns(text);
+  const next = /\\([\\`*_{}[\]()#+\-.!|~$<>"'])|`+/g;
+  let t = '';
+  let at = 0;
+  for (let m = next.exec(text); m; m = next.exec(text)) {
+    let end = next.lastIndex;
+    let html = m[1] === undefined ? null : escape(m[1]);
+    if (html === null) {
+      const close = closer(end, m[0].length);
+      if (close < 0) continue;   // backticks nothing closes are backticks
+      html = `<code>${escape(sourceOf(text.slice(end, close).trim()))}</code>`;
+      end = close + m[0].length;
+    }
+    t += text.slice(at, m.index) + hold(html);
+    at = next.lastIndex = end;
+  }
+  t += text.slice(at);
   // autolinks
   t = t.replace(/<((?:https?:\/\/|mailto:)[^\s>]+)>/g, (_, url) => hold(`<a href="${safeUrl(url)}">${escape(url)}</a>`));
   // raw HTML (only with { html: true })
@@ -424,7 +524,7 @@ function inline(text, options, sourceOf, parts = []) {
   t = t.replace(/(^|[^*\w])\*(?=\S)([\s\S]*?\S)\*(?!\*)/g, '$1<em>$2</em>');
   t = t.replace(/(^|[^_\w])_(?=\S)([\s\S]*?\S)_(?![_\w])/g, '$1<em>$2</em>');
   t = t.replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<del>$1</del>');
-  t = t.replace(/( {2,}|\\)\n/g, '<br>\n');
+  t = t.replace(/(?<! ) {2,}\n|\\\n/g, '<br>\n');   // looked for from the first space only: a long run was read again from every one
   // a held piece can hold another (a link's label): resolve until none is left
   for (let k = 0; k < 8 && /\uE002\d+\uE003/.test(t); k++) t = t.replace(HELD, (_, n) => parts[Number(n)] ?? '');
   return t;
@@ -440,6 +540,14 @@ const interrupts = (line) => BLOCK_START.test(line) && !/^ {0,3}[-=]+\s*$/.test(
     && !/^ {0,3}(?!1[.)])\d{1,9}[.)]\s/.test(line);
 
 const MAX_NESTING = 100;
+/** Empty cells a text's tables may add to rows shorter than their heading (16 KB of 2,000 headings and 4,000 bare |s made 72 MB); past it, rows are left short. */
+const MAX_EMPTY_CELLS = 100000;
+
+/** The first line at or after `i` that has something on it. */
+function nextWithText(lines, i) {
+  while (i < lines.length && !lines[i].trim()) i++;
+  return i;
+}
 
 /**
  * A heading's text: without the spaces around it and a closing run of #s set off by a space (`# Title ##`).
@@ -455,7 +563,7 @@ function headingText(rest) {
 }
 
 /** Block Markdown → HTML. */
-function blocks(lines, options, sourceOf, depth = 0) {
+function blocks(lines, options, sourceOf, depth = 0, empty = { left: MAX_EMPTY_CELLS }) {
   const out = [];
   let i = 0;
   const para = (text) => inline(text, options, sourceOf);
@@ -495,7 +603,7 @@ function blocks(lines, options, sourceOf, depth = 0) {
         body.push(lines[i].replace(/^ {0,3}> ?/, ''));
         i++;
       }
-      out.push(`<blockquote>\n${blocks(body, options, sourceOf, depth + 1)}\n</blockquote>`);
+      out.push(`<blockquote>\n${blocks(body, options, sourceOf, depth + 1, empty)}\n</blockquote>`);
       continue;
     }
     // list
@@ -514,12 +622,12 @@ function blocks(lines, options, sourceOf, depth = 0) {
         while (i < lines.length) {
           const next = lines[i];
           if (!next.trim()) {
-            // a blank line inside an item, or between items (then the list is loose)
-            const following = lines[i + 1];
-            if (following !== undefined && (following.startsWith(' '.repeat(Math.min(indent, 4))) && following.trim())) {
-              body.push('');
+            // blank lines inside an item, or between items (then the list is loose)
+            const after = nextWithText(lines, i);
+            const following = lines[after];
+            if (following !== undefined && following.startsWith(' '.repeat(Math.min(indent, 4)))) {
+              for (; i < after; i++) body.push('');
               loose = true;
-              i++;
               continue;
             }
             if (following !== undefined && LIST_ITEM.test(following)) loose = true;
@@ -531,11 +639,12 @@ function blocks(lines, options, sourceOf, depth = 0) {
           i++;
         }
         items.push(body);
-        while (i < lines.length && !lines[i].trim() && lines[i + 1] !== undefined && LIST_ITEM.test(lines[i + 1])) i++;
+        const after = nextWithText(lines, i);
+        if (after < lines.length && LIST_ITEM.test(lines[after])) i = after;
       }
       const tag = ordered ? 'ol' : 'ul';
       const html = items.map((body) => {
-        let inner = blocks(body, options, sourceOf, depth + 1);
+        let inner = blocks(body, options, sourceOf, depth + 1, empty);
         if (!loose) inner = inner.replace(/^<p>([\s\S]*?)<\/p>/, '$1').replace(/\n<p>([\s\S]*?)<\/p>/g, '\n$1');
         return `<li>${inner}</li>`;
       });
@@ -546,12 +655,17 @@ function blocks(lines, options, sourceOf, depth = 0) {
     if (line.includes('|') && lines[i + 1] !== undefined && TABLE_RULE.test(lines[i + 1]) && lines[i + 1].includes('-')) {
       const cells = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
       const align = cells(lines[i + 1]).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : ''));
-      const cell = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ''}>${para(c)}</${tag}>`;
+      const cell = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ''}>${c && para(c)}</${tag}>`;
       const head = cells(line);
       i += 2;
       const rows = [];
       while (i < lines.length && lines[i].trim() && lines[i].includes('|')) rows.push(cells(lines[i++]));
-      out.push(`<table>\n<thead><tr>${head.map((c, k) => cell('th', c, k)).join('')}</tr></thead>\n<tbody>\n${rows.map((r) => `<tr>${head.map((_, k) => cell('td', r[k] ?? '', k)).join('')}</tr>`).join('\n')}\n</tbody>\n</table>`);
+      const row = (r) => {
+        const missing = Math.min(Math.max(0, head.length - r.length), empty.left);
+        empty.left -= missing;
+        return `<tr>${[...r.slice(0, head.length), ...Array(missing).fill('')].map((c, k) => cell('td', c, k)).join('')}</tr>`;
+      };
+      out.push(`<table>\n<thead><tr>${head.map((c, k) => cell('th', c, k)).join('')}</tr></thead>\n<tbody>\n${rows.map(row).join('\n')}\n</tbody>\n</table>`);
       continue;
     }
     // indented code
@@ -593,6 +707,11 @@ function assemble({ text, math, drawn }, options) {
     const sourceOf = (t) => t.replace(PLACEHOLDER, (_, n) => math[Number(n)]?.raw ?? '');
     const html = options.render ? options.render(text) : renderMarkdown(text, options, sourceOf);
     return html
+        // inside a tag (an image's alt, a title, a fence's language) math is its source: a drawing there would end the
+        // attribute. Renderers write an address's characters as %EE%80%80
+        .replace(/<[a-z](?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, (tag) => (/\uE000|%EE%80%80/i.test(tag)
+            ? tag.replace(PLACEHOLDER, (_, n) => escape(math[Number(n)]?.raw ?? '')).replace(/%EE%80%80(\d+)%EE%80%81/gi, (_, n) => encodeURIComponent(math[Number(n)]?.raw ?? ''))
+            : tag))
         // display math alone in a paragraph is a block of its own
         .replace(new RegExp(`<p>\\s*${OPEN}(\\d+)${CLOSE}\\s*</p>`, 'g'), (whole, n) => (math[Number(n)].display && drawn[Number(n)] ? `<div class="mv-md-block">${drawn[Number(n)]}</div>` : whole))
         .replace(PLACEHOLDER, (_, n) => drawn[Number(n)] ?? '')

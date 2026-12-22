@@ -40,11 +40,10 @@ export class View {
         this.element = element;
         this.options = options;
         this.p = options.prefix || 'mv';
-        this.handlers = [];
-        this.clicks = [];        // the 'click' handlers, which Enter and Space call too
+        this.handlers = [];      // from on(): [type, listener, fn]
         this.active = null;      // the part the keyboard is on (null: the whole expression)
-        this.live = liveRegionFor(element, options.announce, this.p);
         this.set(input);
+        this.live = liveRegionFor(element, options.announce, this.p);   // after set(): input that can't be drawn adds nothing to the page
     }
 
     /**
@@ -76,6 +75,11 @@ export class View {
         if (before) this.morph(before, { duration, easing });
         if (isStep && this.live) this.announce(this.spoken());
         return this;
+    }
+
+    /** The 'click' handlers, which Enter and Space call too. */
+    get clicks() {
+        return this.handlers.filter(([type]) => type === 'click').map(([, , fn]) => fn);
     }
 
     /** The expression as a listener hears it: its accessible name, else MathZetta's audio speech. */
@@ -149,32 +153,34 @@ export class View {
             fn({ node, id, path: pathOf(this.tree, id), element, event });
         };
         this.element.addEventListener(type, listener);
-        const entry = [type, listener];
+        const entry = [type, listener, fn];
         this.handlers.push(entry);
         this.root.classList.add(`${this.p}-clickable`);
-        if (type === 'click') { this.clicks.push(fn); this.keyboard(); }
+        if (type === 'click') this.keyboard();
         return () => {
             this.element.removeEventListener(type, listener);
-            this.clicks = this.clicks.filter((f) => f !== fn);
             this.handlers = this.handlers.filter((h) => h !== entry);   // or every set() would mark it clickable again
-            if (!this.handlers.length && this.root) this.root.classList.remove(`${this.p}-clickable`);
+            if (!this.handlers.length) this.root.classList.remove(`${this.p}-clickable`);
+            if (!this.clicks.length && !this.editing) this.keyboardOff();
         };
     }
 
     /**
      * Stop listening: every handler from on(), the keys, double-click editing; any editor open is closed and
-     * the live regions this view added are removed. The drawing stays. Call it before dropping a view whose
-     * element lives on (a page that draws a new View into the same element).
+     * the live regions this view added are removed. The drawing stays, as toHTML would have written it (no tab
+     * stop, no hand cursor). Call it before dropping a view whose element lives on (a page that draws a new View
+     * into the same element).
      */
     destroy() {
         if (this.editor) { const open = this.editor; this.editor = null; open.cancelEdit?.(); }
         for (const [type, listener] of this.handlers) this.element.removeEventListener(type, listener);
         this.handlers = [];
-        this.clicks = [];
-        if (this.keyListener) this.element.removeEventListener('keydown', this.keyListener);
+        this.editing = null;
         if (this.editListener) this.element.removeEventListener('dblclick', this.editListener);
-        this.keyListener = this.editListener = null;
-        this.keysOn = this.editOn = false;
+        this.editListener = null;
+        this.editOn = false;
+        this.keyboardOff();
+        this.root.classList.remove(`${this.p}-clickable`, `${this.p}-editable`);
         for (const live of new Set([this.live, this.partsLive])) if (live && live.dataset?.mvMadeBy === 'view') live.remove();
         this.live = this.partsLive = null;
         return this;
@@ -240,7 +246,11 @@ export class View {
         if (!this.root || !this.root.setAttribute) return;
         this.root.setAttribute('tabindex', '0');
         // a focusable element needs a name: with { mathml: true } the drawing has none of its own (the MathML has it)
-        if (!this.root.getAttribute('aria-label')) { this.root.setAttribute('role', 'math'); this.root.setAttribute('aria-label', this.spoken()); }
+        if (!this.root.getAttribute('aria-label')) {
+            this.root.setAttribute('role', 'math');
+            this.root.setAttribute('aria-label', this.spoken());
+            this.named = this.root;
+        }
         this.root.setAttribute('aria-description', this.editing
             ? 'Arrow keys move between parts, F2 edits one.'
             : 'Arrow keys move between parts, Enter selects one.');
@@ -256,8 +266,22 @@ export class View {
         this.element.addEventListener('keydown', this.keyListener);
     }
 
+    /** Nothing left to pick or edit: the keys are the page's again, and the drawing is no tab stop. */
+    keyboardOff() {
+        if (!this.keysOn) return;
+        this.keysOn = false;
+        this.element.removeEventListener('keydown', this.keyListener);
+        this.keyListener = null;
+        if (this.active) this.unhighlight(null, `${this.p}-focus`);
+        this.active = null;
+        const added = ['tabindex', 'aria-description', ...(this.named === this.root ? ['role', 'aria-label'] : [])];
+        for (const name of added) this.root.removeAttribute(name);
+    }
+
+    /** Only the keys that do something here are taken from the page: the rest scroll it, go back, close a dialog around the drawing. */
     key(event) {
         if (!this.root || !this.root.contains(event.target)) return;
+        if (event.altKey || event.ctrlKey || event.metaKey) return;   // Alt+Left is Back, Ctrl+Home the top of the page
         const at = this.active;
         let next;
         switch (event.key) {
@@ -265,13 +289,14 @@ export class View {
             case 'ArrowUp': next = at ? this.outerOf(at) : undefined; break;
             case 'ArrowRight': next = at ? this.neighbor(at, 1) : this.partsOf(this.tree)[0]; break;
             case 'ArrowLeft': next = at ? this.neighbor(at, -1) : undefined; break;
-            case 'Home': case 'Escape': next = null; break;
+            case 'Home': case 'Escape': next = at ? null : undefined; break;
             case 'F2':
                 if (!this.editing) return;
                 event.preventDefault();
                 this.edit(at || this.tree, { returnFocus: true });
                 return;
             case 'Enter': case ' ': {
+                if (!this.clicks.length) return;
                 event.preventDefault();
                 const node = at || this.tree;
                 const element = this.elementOf(node) || this.root;
@@ -281,7 +306,7 @@ export class View {
             }
             default: return;
         }
-        event.preventDefault();
+        if (at || next !== undefined) event.preventDefault();
         if (next === undefined) return;     // nowhere to go: stay put
         this.focusPart(next);
     }

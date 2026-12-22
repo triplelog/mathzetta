@@ -25,6 +25,7 @@ import { calculateBlock } from './calculator.js';
 // Only this entry needs MathZetta's text writer (so only pages using inlinemath/cas map 'mathzetta/text').
 import { toText } from 'mathzetta/text';
 import { toHTML } from './html.js';
+import { escape } from './escape.js';
 
 const EXPRESSIONS = Symbol.for('inlinemath.expressions');   // as variables.js
 
@@ -185,8 +186,6 @@ export function casBlocks(options = {}) {
   };
   return handler;
 }
-
-const escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /**
  * Steps (from any CAS call) as an ordered list: each step's expression before,

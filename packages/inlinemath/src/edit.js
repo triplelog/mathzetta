@@ -47,13 +47,18 @@ export function openEditor(element, text, { parse, commit, cancel, label = 'Edit
     const font = view.getComputedStyle(element);
     Object.assign(input.style, {
         position: 'absolute',
-        left: `${r.left + view.scrollX}px`,
-        top: `${r.top + view.scrollY + r.height / 2}px`,
+        left: '0px',
+        top: '0px',
         minWidth: `${Math.max(r.width, 32)}px`,
         fontSize: font.fontSize,
     });
     fit();
-    doc.body.appendChild(input);
+    // an open dialog covers the rest of the page and takes its focus: the box goes in it
+    (element.closest('dialog, [popover]') ?? doc.body).appendChild(input);
+    // then from where 0, 0 turned out to be (the page's corner, a positioned body's, the dialog's) to the middle of the part
+    const box = input.getBoundingClientRect();
+    input.style.left = `${r.left - box.left}px`;
+    input.style.top = `${r.top + r.height / 2 - box.top - box.height / 2}px`;
     view.getSelection?.()?.removeAllRanges();   // the double-click selected a word of the page
     input.focus();
     input.select();

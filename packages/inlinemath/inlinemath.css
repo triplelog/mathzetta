@@ -24,6 +24,8 @@
     text-indent: 0;
     text-align: left;
     letter-spacing: 0;
+    direction: ltr;            /* on a right-to-left page too: 2x + 1, not 1 + x2 */
+    unicode-bidi: isolate;
 }
 .mv-display { display: block; text-align: center; margin: 0.6em 0; }
 .mv span, .mv svg { line-height: 1; }
@@ -154,7 +156,7 @@ span.mv-delim { width: 0.16em; border: 0 solid currentColor; box-sizing: border-
 .mv-clickable .mv-n { cursor: pointer; }
 .mv-editable .mv-n:hover { outline: 1px dashed rgba(0, 0, 0, 0.25); }
 /* the box editing a part in place (view.editable, or a Markdown textbox variable) */
-.mv-edit { transform: translateY(-50%); z-index: 1000; box-sizing: content-box; padding: 0.1em 0.35em; font-family: inherit;
+.mv-edit { direction: ltr; transform: translateY(-50%); z-index: 1000; box-sizing: content-box; padding: 0.1em 0.35em; font-family: inherit;
   border: 1px solid #1a5fb4; border-radius: 0.25em; background: #fff; color: #111; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
 .mv-edit[aria-invalid="true"] { border-color: #c33; outline: 2px solid #c33; }
 /* the live region a view announces steps through ({ announce: true }): read, never seen */
@@ -173,17 +175,17 @@ span.mv-delim { width: 0.16em; border: 0 solid currentColor; box-sizing: border-
 .mv-steps { margin: 0; padding-left: 1.6em; }
 .mv-step { margin: 0.5em 0 0.9em; }
 .mv-step-name { display: block; font-size: 0.85em; font-weight: 600; color: #555; }
-.mv-step-maths { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 0.8em; margin: 0.15em 0; }
+.mv-step-maths { display: flex; direction: ltr; flex-wrap: wrap; align-items: center; gap: 0.4em 0.8em; margin: 0.15em 0; }
 .mv-step-arrow { color: #888; }
 .mv-step-why { margin: 0.1em 0 0; font-size: 0.9em; color: #444; }
 
 /* ---- Markdown with math (markdownToHTML from '@mathzetta/inlinemath/markdown') ------------------- */
-.mv-md-math { display: inline-block; vertical-align: middle; }
+.mv-md-math { display: inline-block; }   /* on the baseline of the text around it, as .mv is */
 .mv-md-display { display: block; text-align: center; margin: 0.6em 0; overflow-x: auto; }
 .mv-md-block { margin: 0.8em 0; }
 .mv-md-error code { background: rgba(200, 60, 0, 0.08); color: #a33; border-bottom: 1px dotted #a33; }
 /* saved variables: $A := 2+2$ draws A ≔ 2 + 2; $A := [[…]]$ an input that sets A */
-.mv-md-input-def { display: inline-flex; align-items: center; gap: 0.3em; }
+.mv-md-input-def { display: inline-flex; direction: ltr; align-items: baseline; gap: 0.3em; }
 .mv-md-assign { margin: 0 0.1em; }
 .mv-md-input { font: inherit; font-size: 0.9em; }
 input.mv-md-textbox { font-family: inherit; padding: 0.05em 0.3em; field-sizing: content; min-width: 3ch; }

@@ -8,8 +8,8 @@ import { readFileSync } from 'node:fs';
 import * as nodeFs from 'node:fs';
 import { toHTML, treeOf, select, signature, nodeAt, pathOf, numberTree, shouldAnimate } from '../src/index.js';
 import { parseTree, fromPostfix, walk } from '../src/mathzetta.js';
-import { toMathML } from 'mathzetta/mathml';
-import { toText } from 'mathzetta/text';   // what a page passes to view.editable   // what a page passes as { mathml } (Inline Math does not import it)
+import { toMathML } from 'mathzetta/mathml';   // what a page passes as { mathml } (Inline Math does not import it)
+import { toText } from 'mathzetta/text';   // what a page passes to view.editable
 
 let passed = 0;
 const failures = [];
@@ -148,6 +148,7 @@ test('a name written against a bracket keeps the bracket: P(c_i), E[X], w_i(g), 
     assert.deepEqual([fences('E[X]^2'), fences('P(c_i)^2'), fences('E[X^2]')], [1, 1, 1], 'only the bracket that was written');
     assert.ok(toHTML('E[X]^2').indexOf('mv-rbrack') < toHTML('E[X]^2').indexOf('mv-sup'), 'E[X]²: the power outside the bracket');
     assert.ok(toHTML('E[X^2]').indexOf('mv-sup') < toHTML('E[X^2]').indexOf('mv-rbrack'), 'E[X²]: the power inside it');
+    assert.deepEqual([fences('x(y/2)^2'), fences('(x(y/2))^2'), fences('E[2X]^2')], [1, 2, 1], 'x · (y/2)², and the other one in brackets of its own');
     const w = toHTML('w_i(g)');
     assert.ok(w.indexOf('mv-sub') < w.indexOf('mv-fence'), 'the bracket follows w_i: it is not in the subscript');
     assert.equal((toHTML('d(g, x_i)').match(/class="mv-fence/g) ?? []).length, 1, 'a tuple brings its own brackets');
@@ -915,6 +916,331 @@ test('CAS block calls read with LaTeX in them: the call names are kept whole (th
     assert.equal(at('{{diff(\\sin x, x)}}'), 'x cos');
     assert.equal(at('{{integrate(\\frac{1}{x^2+4}, x)}}'), 'x 2 / arctan 2 /');
     assert.equal(at('\\frac{d}{dx} x^3 = {{diff(x^3, x)}}'), 'x 3 ^ x der 3 x 2 ^ * =');
+});
+
+// ---- the review of 0.5 --------------------------------------------------------------------
+
+const cssText = readFileSync(new URL('../inlinemath.css', import.meta.url), 'utf8');
+/** The declarations of the first rule with exactly this selector. */
+const cssRule = (selector) => cssText.split('}').find((r) => r.split('{')[0].replace(/\/\*[\s\S]*?\*\//g, '').trim() === selector)?.split('{')[1].replace(/\/\*[\s\S]*?\*\//g, '') ?? '';
+/** The page without its accessible names, as read. */
+const seen = (md, options) => text(markdownToHTML(md, options).replace(/ aria-label="[^"]*"/g, ''));
+
+/** $A := x+x$ $B := A+A$ …: n definitions, the last one 2^n x's (each name hidden with open = '_'). */
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const doubling = (n, open) => Array.from({ length: n }, (_, i) => `$${open}${LETTERS[i]} := ${i ? `${LETTERS[i - 1]}+${LETTERS[i - 1]}` : 'x+x'}$`).join(' ');
+
+test('saved variables that double at every step stop at a limit, and the page says so in plain words', () => {
+    const start = Date.now();
+    const hidden = markdownToHTML(`${doubling(40, '_')} then $${LETTERS[39]}$ and $y$`);   // 2^40 x's
+    assert.ok(hidden.length < 5000, `${hidden.length} characters`);
+    assert.match(hidden, /mv-md-error"[^>]* title="Too long to draw: with its saved variables written out, this has more than 10,000 parts"/);
+    assert.ok(hidden.includes('aria-label="y"'), 'the rest of the page is drawn');
+    const drawn = markdownToHTML(doubling(40, ''));   // each of them drawn: what one formula may have is not allowed forty times over
+    assert.ok(drawn.length < 40e6 && drawn.includes('mv-md-error'), `${drawn.length} characters`);
+    markdownToHTML(`${doubling(40, '_')} $\{{${LETTERS[39]}}}$ $\{{simplify(${LETTERS[39]})}}$`);   // nor in a block
+    assert.ok(Date.now() - start < 8000, `took ${Date.now() - start} ms`);
+    assert.equal(seen(`${doubling(5, '_')} $E$`).split('x').length - 1, 32, 'five doublings are drawn in full');
+});
+
+test('one text may not have more than 100,000 parts from its saved variables in all', () => {
+    const html = markdownToHTML(`${doubling(11, '_')} ${Array(20).fill('$K$').join('\n\n')} $y$`);   // K: 6,141 parts, counting the names inside it
+    const errors = html.match(/the saved variables in this text, written out everywhere they are used, have more than 100,000 parts/g) || [];
+    assert.equal(errors.length, 4, 'sixteen fit, the other four say why they do not');
+    assert.ok(html.includes('aria-label="y"'));
+});
+
+test('Markdown: backticks and wide tables take time and room in proportion to the text', () => {
+    const within = (ms, md) => {
+        const start = Date.now();
+        const html = markdownToHTML(md);
+        assert.ok(Date.now() - start < ms, `${JSON.stringify(md.slice(0, 12))}… took ${Date.now() - start} ms`);
+        return html;
+    };
+    within(1500, 'a ' + '`'.repeat(4000) + ' b');                                    // 6 s
+    within(1500, 'a ' + Array.from({ length: 400 }, (_, i) => '`'.repeat(i + 1) + 'x').join(''));
+    within(1500, 'a' + ' '.repeat(50000) + 'b\n');
+    within(1500, '> ```\n'.repeat(10000));
+    within(1500, '- ```\n'.repeat(10000));
+    const table = within(3000, `${'|a'.repeat(2000)}|\n${'|-'.repeat(2000)}|\n${'|\n'.repeat(4000)}`);   // 16 KB made 72 MB in 12 s
+    assert.ok(table.length < 2e6, `${table.length} characters`);
+    const small = markdownToHTML('| a | b |\n|---|---|\n| 1 |\n| 2 | 3 |');
+    assert.equal((small.match(/<td/g) || []).length, 4, 'a short row in an ordinary table is filled up');
+});
+
+test('brackets that carry the meaning are drawn', () => {
+    const fenced = (input) => has(toHTML(input), 'fence');
+    assert.ok(fenced('(dy/dx)^2'), '(dy/dx)², not dy²/dx');
+    assert.ok(fenced('(\\frac{d}{dx} \\sin x)^2'), '(d/dx sin x)²');
+    assert.ok(fenced('\\frac{d}{dx}(\\sin x) \\cos x'), '(d/dx sin x) cos x, not d/dx (sin x cos x)');
+    assert.ok(fenced('(a+b)_1^2') && fenced('(a+b)_1'), '(a + b)₁²');
+    assert.ok(!fenced('dy/dx') && !fenced('\\frac{d}{dx} \\sin x') && !fenced('x_1^2'), 'and no others');
+    assert.ok(!fenced('\\frac{dy}{dx} \\cos x'), 'dy/dx takes nothing in: no brackets');
+});
+
+test('sin(x · 2) and (sin x) · 2 are drawn apart', () => {
+    assert.ok(has(toHTML('sin(x*2)'), 'fence'));
+    assert.ok(!has(toHTML('sin(x)*2'), 'fence'));
+    assert.notEqual(text(toHTML('sin(x*2)', { label: false })) + has(toHTML('sin(x*2)'), 'fence'), text(toHTML('sin(x)*2', { label: false })) + has(toHTML('sin(x)*2'), 'fence'));
+    assert.ok(has(toHTML('sin(a \\cdot b)'), 'fence') && has(toHTML('cos(0.5(a a))'), 'fence'));
+    assert.ok(!has(toHTML('sin(2x)'), 'fence') && !has(toHTML('sin(2 pi x)'), 'fence'), 'a product without a sign needs none');
+});
+
+test('the stylesheet: inline math on the baseline of its text, left to right on any page', () => {
+    assert.match(cssRule('.mv'), /direction:\s*ltr/);
+    assert.match(cssRule('.mv'), /unicode-bidi:\s*isolate/);
+    assert.match(cssRule('.mv-md-math'), /inline-block/);
+    assert.ok(!/vertical-align/.test(cssRule('.mv-md-math')));
+    assert.match(cssRule('.mv-md-input-def'), /align-items:\s*baseline/);
+    for (const selector of ['.mv-md-input-def', '.mv-edit', '.mv-step-maths']) assert.match(cssRule(selector), /direction:\s*ltr/, selector);
+});
+
+test('Markdown: a price before math does not open it', () => {
+    const math = (md) => extractMath(md).math.map((m) => m.source);
+    assert.deepEqual(math('It costs $5 and shipping is $x$ more'), ['x']);
+    assert.match(markdownToHTML('It costs $5 and shipping is $x$ more'), /costs \$5 and shipping is <span/);
+    assert.match(markdownToHTML('US$5, $x$ and $y$'), /^<p>US\$5, <span/);
+    assert.deepEqual(math('US$5, $x$ and $y$'), ['x', 'y']);
+    assert.deepEqual(math('$5 and $10'), []);
+    assert.deepEqual(math('$x + 1$ and $a b$, $5x$.'), ['x + 1', 'a b', '5x'], 'math with spaces, or a digit first, is still math');
+});
+
+/** A view in a FakeElement, with what the keyboard needs: every node drawn, and its own focus class. */
+async function fakeView(input, options = {}) {
+    const { View } = await import('../src/view.js');
+    const element = new FakeElement();
+    const view = new View(element, input, options);
+    const parts = new Map();
+    view.root.querySelector = (selector) => {
+        const id = /data-node="(\d+)"/.exec(selector)[1];
+        if (!parts.has(id)) parts.set(id, Object.assign(new FakeElement(), { dataset: { node: id } }));
+        return parts.get(id);
+    };
+    view.root.querySelectorAll = (selector) => [...parts.values()].filter((p) => p.classes.has(selector.slice(1)));
+    /** Press a key: was it taken from the page? */
+    const press = (key, held = {}) => {
+        const event = { key, target: view.root, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...held };
+        for (const fn of element.listeners.get('keydown') ?? []) fn(event);
+        return event.defaultPrevented;
+    };
+    return { view, element, press, parts };
+}
+
+test('view: only the keys that do something are taken from the page', async () => {
+    const { view, press } = await fakeView('x^2 + 1');
+    let clicks = 0;
+    view.on('click', () => { clicks++; });
+    for (const held of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+        for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'Home', 'Enter']) assert.ok(!press(key, held), `${Object.keys(held)[0]} + ${key} is the browser's`);
+    }
+    assert.equal(clicks, 0);
+    assert.equal(view.active, null);
+    for (const key of ['Escape', 'Home', 'ArrowUp', 'ArrowLeft', 'Tab', 'a']) assert.ok(!press(key), `${key} on the whole expression: an Escape closes the dialog around it`);
+
+    assert.ok(press('ArrowDown'));
+    assert.equal(signature(view.active), signature(treeOf('x^2')));
+    assert.ok(press('ArrowLeft'), 'at the first part: nowhere to go, but the page does not scroll');
+    assert.ok(press('ArrowRight'));
+    assert.equal(view.active.value, '1');
+    assert.ok(press('Enter') && press(' '));
+    assert.equal(clicks, 2);
+    assert.ok(press('Escape'), 'the first Escape goes back to the whole');
+    assert.equal(view.active, null);
+    assert.ok(!press('Escape'), 'the second is the page\'s');
+});
+
+test('view: with nothing to click, Enter and Space stay the page\'s; F2 edits', async () => {
+    const { view, press } = await fakeView('x + 1');
+    view.editable({ toText });
+    let edited = null;
+    view.edit = (node) => { edited = node; };
+    assert.ok(!press('Enter') && !press(' '));
+    assert.ok(press('F2'));
+    assert.equal(edited, view.tree);
+});
+
+test('view: taking the last click handler off leaves no tab stop; one of two registrations goes alone', async () => {
+    const { view, element, press } = await fakeView('x + 1');
+    let clicks = 0;
+    const fn = () => { clicks++; };
+    const first = view.on('click', fn);
+    const second = view.on('click', fn);
+    const other = view.on('mouseover', () => {});
+    first();
+    first();   // twice is once
+    assert.ok(press('Enter'));
+    assert.equal(clicks, 1, 'the other registration still answers the keyboard');
+    assert.equal(view.root.getAttribute('tabindex'), '0');
+    press('ArrowDown');
+    second();
+    assert.equal(element.count('keydown'), 0);
+    assert.equal(view.root.getAttribute('tabindex'), null);
+    assert.equal(view.root.getAttribute('aria-description'), null);
+    assert.equal(view.active, null);
+    assert.ok(view.root.getAttribute('aria-label'), 'its name was there before and stays');
+    assert.ok(view.root.classes.has('mv-clickable'), 'something still listens to the pointer');
+    other();
+    assert.ok(!view.root.classes.has('mv-clickable'));
+
+    view.on('click', fn);
+    assert.equal(element.count('keydown'), 1, 'and it can be turned on again');
+    assert.ok(press('Enter'));
+    view.editable({ toText });
+    view.on('click', fn)();
+    assert.equal(view.root.getAttribute('tabindex'), '0', 'still editable: still a tab stop');
+});
+
+test('view.destroy() leaves the drawing as toHTML writes it, and set() after it adds nothing back', async () => {
+    const { view, element } = await fakeView('x + 1', { mathml: toMathML });
+    delete view.root.attrs['aria-label'];   // with { mathml } the drawing has no name of its own
+    const before = { ...view.root.attrs };
+    view.on('click', () => {});
+    view.editable({ toText });
+    assert.equal(view.root.getAttribute('role'), 'math');
+    view.focusPart(view.partsOf(view.tree)[0]);
+    view.destroy();
+    assert.deepEqual(view.root.attrs, before);
+    assert.deepEqual([...view.root.classes], []);
+    assert.deepEqual(view.root.querySelectorAll('.mv-focus'), []);
+    view.destroy();   // twice is fine
+    view.set('x + 2');
+    assert.deepEqual([...view.root.classes], []);
+    assert.equal(view.root.getAttribute('tabindex'), null);
+    assert.equal(element.count('click') + element.count('keydown') + element.count('dblclick'), 0);
+});
+
+test('view: input that cannot be drawn adds no live region to the page', async () => {
+    const { View } = await import('../src/view.js');
+    const hadDocument = 'document' in globalThis;
+    globalThis.document = { createElement: () => new FakeElement() };
+    try {
+        const element = new FakeElement();
+        assert.throws(() => new View(element, { type: 'op', op: 'nosuchop', args: [{ type: 'symbol', value: 'q' }] }, { announce: true }));
+        assert.equal(element.nextElementSibling, undefined);
+    } finally {
+        if (!hadDocument) delete globalThis.document;
+    }
+});
+
+test('the edit box opens over its part wherever the page puts 0, 0, and inside an open dialog', async () => {
+    const { openEditor } = await import('../src/edit.js');
+    const open = (origin, dialog) => {
+        const added = [];
+        const holder = (name) => ({ name, appendChild: (input) => { added.push([name, input]); } });
+        const body = holder('body');
+        const doc = {
+            body,
+            createElement: () => Object.assign(new FakeElement(), {
+                style: {}, focus() {}, select() {},
+                // a 100 × 20 box, its middle on its `top` (the stylesheet's translateY(-50%))
+                getBoundingClientRect() { return { left: origin.x + parseFloat(this.style.left), top: origin.y + parseFloat(this.style.top) - 10, width: 100, height: 20 }; },
+            }),
+            defaultView: { scrollX: 0, scrollY: 300, getComputedStyle: () => ({ fontSize: '20px' }) },
+        };
+        const part = {
+            ownerDocument: doc,
+            closest: (selector) => (dialog && /\bdialog\b/.test(selector) ? holder('dialog') : null),
+            getBoundingClientRect: () => ({ left: 200, top: 40, width: 30, height: 24 }),
+        };
+        const input = openEditor(part, 'x^2', { parse: treeOf, commit() {} });
+        const { left, top, height } = input.getBoundingClientRect();
+        assert.deepEqual([left, top + height / 2], [200, 52], 'its left edge and its middle on the part\'s');
+        assert.equal(added.length, 1);
+        return added[0][0];
+    };
+    assert.equal(open({ x: 0, y: -300 }), 'body');       // the usual page, scrolled down 300
+    assert.equal(open({ x: 180, y: 40 }), 'body');       // <body style="position: relative; margin: 40px auto">
+    assert.equal(open({ x: 90, y: 25 }, true), 'dialog');   // a modal dialog makes everything outside it inert
+});
+
+test('Markdown: math inside an attribute is its source, not a drawing that breaks the tag', () => {
+    const render = (md) => `<p title="${md.trim()}">${md.trim()}</p>`;
+    const titled = markdownToHTML('see $x^2$', { render });
+    assert.match(titled, /^<p title="see \$x\^2\$">see <span/);
+    const raw = markdownToHTML('<img alt="$a < b$" src="i.png"> $y$', { html: true });
+    assert.ok(raw.startsWith('<p><img alt="$a &lt; b$" src="i.png"> <span'), raw);
+    const fence = markdownToHTML('- one\n\n  ```js $x$\n  code\n  ```');
+    assert.ok(!/<code[^>]*<span/.test(fence), fence);
+    const address = markdownToHTML('[a](http://x.y/$q$)');
+    assert.ok(!/href="[^"]*</.test(address) && !/[\uE000-\uE003]/.test(address), address);
+});
+
+test('words set beside math get a space, not a multiplication dot', () => {
+    const plain = (s) => text(toHTML(s, { label: false }));
+    assert.ok(!plain('\\text{if } x > 0').includes('·'), plain('\\text{if } x > 0'));
+    assert.ok(!plain('x \\text{ is odd}').includes('·'));
+    assert.ok(!plain('n \\text{ or } m').includes('·'));
+    assert.ok(plain('rate t').includes('·'), 'a one-word name is still a factor');
+});
+
+test('\\pmod is set apart from what is before it', () => {
+    assert.match(toHTML('a \\equiv b \\pmod{n}'), /mv-space"><\/span><span class="mv-fence/);
+});
+
+test('signs Latin Modern has no glyph for are all set in the math font', () => {
+    for (const s of ['A \\cup B', 'A \\cap B', 'x \\in A', 'p \\Rightarrow q', '\\nabla f', 'x \\le 1']) assert.ok(has(toHTML(s), 'alt'), s);
+    assert.ok(!has(toHTML('x + 1 = 2'), 'alt'), '+ and = are in Latin Modern');
+});
+
+test('Markdown: two blank lines between items are one list; the next paragraph is outside it', () => {
+    const html = markdownToHTML('- a\n\n\n- b\n\n\n- c\n\n\nafter');
+    assert.equal((html.match(/<ul>/g) || []).length, 1, html);
+    assert.equal((html.match(/<li>/g) || []).length, 3);
+    assert.ok(html.trim().endsWith('</ul>\n<p>after</p>'), html);
+    assert.match(markdownToHTML('1. a\n\n\n   more\n2. b'), /<ol>\n<li>[\s\S]*more[\s\S]*<\/li>\n<li>/);
+});
+
+test('Markdown: a math fence is drawn in a quote and in a deep list; a code fence there stays code', () => {
+    for (const md of ['> ```math\n> x^2\n> ```', '- a\n  - b\n\n    ```math\n    x^2\n    ```', '- ```math\n  x^2\n  ```']) {
+        const html = markdownToHTML(md);
+        assert.ok(html.includes('mv-md-display') && !html.includes('<pre'), `${JSON.stringify(md)} → ${html}`);
+    }
+    const code = markdownToHTML('> ```\n> $x$\n> ```');
+    assert.match(code, /<pre><code>\$x\$/);
+    assert.equal(extractMath('> ```\n> $x$\n> ```').math.length, 0);
+    assert.equal(extractMath('> ```\n> never closed\n\nand $x$ after').math.length, 1, 'the quote ends, and the fence with it');
+});
+
+test('Markdown: an escaped backtick opens no code, and code ends with its paragraph', () => {
+    assert.match(markdownToHTML('\\`$x$\\`'), /^<p>`<span[\s\S]*<\/span>`<\/p>$/);
+    assert.equal(markdownToHTML('`a\\`'), '<p><code>a\\</code></p>', 'a \\ in code is a \\');
+    assert.equal(markdownToHTML('``a`b`` `c`'), '<p><code>a`b</code> <code>c</code></p>');
+    assert.equal(extractMath('one ` tick\n\nand $x$ then ` another').math.length, 1);
+});
+
+test('a page of definitions and blocks works out only what changed, and all of it', () => {
+    const many = (open, eq, n) => Array.from({ length: n }, (_, i) => `$${open}A_{${i}} ${eq} ${i}+1$ so $\{{A_{${i}} + 1}}$`).join('\n\n');
+    for (const [open, eq] of [['_', ':='], ['', '=']]) {
+        const start = Date.now();
+        const html = seen(many(open, eq, 400));
+        assert.ok(Date.now() - start < 2500, `took ${Date.now() - start} ms`);   // 200 of them took a second, 400 four
+        for (const i of [0, 7, 399]) assert.ok(html.includes(`so ${i + 2}`), `block ${i}`);
+    }
+    // what uses a changed variable changes with it, however far, in any order; the rest stays
+    assert.match(seen('$_A := 2$ $_B := 3A$ $_C := B+1$ $_D := 9$ a $\{{C}}$ $_A := 5$ b $\{{C}}$ c $\{{D}}$'), /a 7\s+b 16\s+c 9/);
+    assert.match(seen('$_B := 2A$ $_A := 3$ a $\{{B}}$'), /a 6/);
+    assert.match(seen('$_f := x^2$ $_g := f + 1$ a $\{{g}}$ $x = 3$ b $\{{g}}$ $x = 4$ c $\{{g}}$'), /b 10[\s\S]*c 17/);
+    assert.match(seen('$_A := 2$ a $\{{A}}$ $_A := y$ b $\{{A}}$'), /a 2\s+b y/, 'a value that is gone is not kept');
+});
+
+test('README: its CDN addresses are this version\'s, and it names every source file', () => {
+    const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    const minor = version.split('.').slice(0, 2).join('.');
+    const pins = [...readme.matchAll(/@mathzetta\/inlinemath@([\w.^~-]+)/g)].map((m) => m[1]);
+    assert.ok(pins.length >= 8, `${pins.length} addresses`);
+    for (const pin of pins) assert.equal(pin, minor, `README says @${pin}, package.json is ${version}`);
+    assert.ok(readme.includes(`\`@${minor}\` follows the latest ${minor}.x`), 'the sentence about the range');
+    const table = readme.split('## Files')[1].split('\n## ')[0];
+    for (const file of nodeFs.readdirSync(new URL('../src', import.meta.url))) {
+        if (file.endsWith('.js')) assert.equal(table.split(`\`src/${file}\``).length - 1, 1, `src/${file} once in the Files table`);
+    }
+});
+
+test('one escape() for the whole library', () => {
+    const src = new URL('../src/', import.meta.url);
+    const own = nodeFs.readdirSync(src).filter((f) => f.endsWith('.js') && /\bescape = |function escape\b/.test(readFileSync(new URL(f, src), 'utf8')));
+    assert.deepEqual(own, ['escape.js']);
 });
 
 // ---- report -------------------------------------------------------------------------

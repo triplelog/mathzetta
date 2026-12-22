@@ -25,8 +25,10 @@ npm run build   # dist/ (ES modules + <script> builds, mathzetta and @mathzetta/
 
 ## Rules
 
-- A new export or option goes in `src/types.d.ts` and the entry's `.d.ts` (index, lite, lite-calc, markdown, cas); peers are `mathzetta ^1.3` and, optional, `MathZetta CAS ^0.3` (package.json has the exact ranges).
-- `markdownToHTML` takes untrusted documents: no pattern there may hold two unbounded runs of the same characters side by side (the heading one was cubic), nested blocks stop at `MAX_NESTING`, and a search that failed once to the end of the text is remembered (`noCloser`, `never`). The "review before 0.3" tests in test/run.js time each case.
+- A new export or option goes in `src/types.d.ts` and the entry's `.d.ts` (index, lite, lite-calc, markdown, cas); peers are `mathzetta ^1.7.0` and, optional, `@mathzetta/cas ^0.4.0` (package.json has the ranges).
+- `markdownToHTML` takes untrusted documents: no pattern there may hold two unbounded runs of the same characters side by side (the heading one was cubic), nested blocks stop at `MAX_NESTING`, and a search that failed once to the end of the text is remembered (`noCloser`, `never`, `unclosed`). What a short text can blow up has a limit: `MAX_EMPTY_CELLS` (tables), `MAX_PARTS` and `MAX_PARTS_IN_TEXT` (saved variables, `src/variables.js`). The "review before 0.3" and "review of 0.5" tests in test/run.js time each case.
+- `src/escape.js` holds the one `escape()`. A drawing never goes inside a tag: `assemble()` writes the math's source there.
+- README.md's CDN addresses carry this version's major.minor (a test compares them with package.json): a new minor version changes them, and its size table is measured from `dist/`.
 
 - Check looks with a headless-Chrome screenshot of the gallery (the demos are inlinemath.com's pages, in the private
   mathzetta-website repository; its dev server serves them over this package). The tests can't see layout.

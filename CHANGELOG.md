@@ -2,6 +2,161 @@
 
 Each package keeps its own version: `mathzetta`, `@mathzetta/inlinemath`, `@mathzetta/cas`.
 
+## mathzetta 1.7.0, @mathzetta/inlinemath 0.6.0 and @mathzetta/cas 0.4.0
+Not published yet. Publish mathzetta first: Inline Math 0.6.0 needs mathzetta 1.7 and, for its CAS builds, @mathzetta/cas 0.4.
+
+### mathzetta 1.7.0
+
+Fixes from a review of the whole package: the same input means the same thing in every output, and a number that was
+estimated is called exact only when a second estimate agrees. **The postfix of some input changes** (first list);
+`test/cases/precedence.tsv`, `ambiguity.tsv` and `calculus.tsv` have the new rows.
+
+New:
+
+- **`20% of 50` is 10**, `20% 50 *`. After a percentage (`20 percent of x`, `20\% \text{ of } 50`, `x% of y`) or a fraction
+  (`2/3 of 90`), `of` multiplies, and binds tighter than `*` and `/`: `100 / 20% of 50` is 100/10. It was read as a
+  variable named `of`, or as o · f.
+- **`7 // 2` is ⌊7/2⌋**, `7 2 / floor`: division rounded down, as in Python, at the strength of `*` and `/`. It was refused.
+  It is never a comment: `x // half` is ⌊x/half⌋.
+
+Input that reads differently:
+
+- **`x(y/2)^2` is x · (y/2)²**, `x y 2 / 2 ^ *`, and `a_n(-1)^n` is aₙ · (−1)ⁿ: after a letter that isn't a function's, a
+  power on a bracket that holds a value is the bracket's own. (1.6.0 read (x · y/2)², by the rule for `E[X]^2`.) It is still
+  of the two together after `f g h u v F G H`, `P p Pr E Var Cov`, `Γ Φ φ Ψ ψ ζ` and script letters (`E[2X]^2`, `P(x/2)^2`), and
+  around a name, a list or a statement (`P(c_i)^2`, `r(\theta)^2`, `w_i(g)^2`, `\mu(A \cap B)^2`). `(x(y/2))^2` and
+  `(2P(c_i))^2` keep their outer brackets in every display (new export: `raisedAsWritten`); without them they read as the other.
+- **`exp(x)^2` is (eˣ)², `e x ^ 2 ^`**, as `\exp(x)^2`, `Math.exp(x)**2` and `=EXP(A1)^2` are; it was e^(x²). So is
+  `exp(x)!`. `\exp x^2` is still e^(x²).
+- **`100% - 20%` is 0.8**: a number's `%` before a minus is a percentage (it was 100 mod −20%). `2 + 3 % (4)`,
+  `a % -b` and `a % f(x)` are the remainder at the strength of `*`, as `2 + 3 % 4` was.
+- **The word `not` takes the comparison after it, `not a > b` is `a b > \not`**, as in SQL and Python; `!` and `¬` bind
+  tightly as before. `note` and `knot` are names.
+- **`p ⇒ q ⇒ r` is p ⇒ (q ⇒ r).**
+- **π and τ are numbers, not names, under a power:** `\pi (d/2)^2` is π · (d/2)². `2pi(r+1)` and `mu(x+1)` are read
+  whole (they were p · i(r + 1)).
+- **A command is read whole.** `\newline` was `\ne` and wline, `\norm{x}` was `\nor` and m, `\coth` was cot · h. A
+  command MathZetta doesn't know is a name. One variable's letter run into a command is still let through (`\sinx`,
+  `2\pir`), and `\inftyx` is now ∞ · x. `3\vec{v}`,
+  `c\ln x`, `x\int_0^1 t\,dt` and `\sin\exp(x)` are products and calls.
+- **`\newcommand`, `\def`, `\DeclareMathOperator` and the like are refused by name.**
+- **Nested integrals without `\,`:** in `\int_0^1 \int_0^x y dy dx` the dy is the inner integral's and the dx the
+  outer's (the limits were swapped, and dx was d · x).
+- Now read, and refused before: `\ln^2 x`, `\log_2^3 x`, `2|-3|`, `\int\frac{\mathrm{d}x}{1+x^2}`, `∑_{i=1}^3 i`,
+  `\lnot p`.
+
+Outputs:
+
+- **Brackets that were missing:** `-(a * b)` after a `/` in SQL and text; `(∑ i) x`, `(∫ x dx)^2`, `(dy/dx)^2`,
+  `(a + b)_1`, `∑ (i + 1)` and `lim (x + 1)` in LaTeX, MathML and text; a rounded number under a `/` in GLSL.
+- **An `=` between two truths compares them** in evaluate, calculate and every code output: `(1 < 2) = (2 < 3)` was
+  read as a chain. `a < b < c` and `a = b = c` still are chains.
+- **Logs to base 10 and 2 are the language's own** (`Math.log10(x)`, `math.log2(x)`, `np.log10(x)`): `log10(1000)` was
+  2.9999999999999996. `mod` in evaluate keeps the last digit, and `cbrt(-pi)` has a value in calculate.
+- **Too deep for a shader is an error in words** (more than 500 levels); it was a stack overflow.
+
+`calculate`:
+
+- **A numeric derivative, integral, limit or infinite sum is `exact` only when two sets of samples agree** on a value
+  simple enough not to be chance. Otherwise it is "≈".
+- **Narrow peaks, steps and very small answers are found:** a bell curve 1 wide in a range of 1000, `x > 5.3 ? 1 : 0`,
+  an integral of size 10⁻³⁰. Derivatives near 0 and of fast waves (`der(ln(x), x=0.001)`, `sin(50x)`) are right.
+- **Long sums:** `∑ 1/n` to 100000 goes on in decimals once its fraction is too long to show (it was refused, after a
+  second or two of work).
+
+Also: a formula with `and`, `is` or `between` in it takes about 40% less time to parse, and `mathzetta.min.js` is 3%
+larger. The tests' time limits count processor time, so a busy machine doesn't fail them. docs/how-it-works.md ("Known
+gaps") lists what still differs between outputs.
+
+### @mathzetta/inlinemath 0.6.0
+
+Needs mathzetta ^1.7.0, and @mathzetta/cas ^0.4.0 where the CAS is used (both are inside the builds that carry them). With the
+larger CAS, `inlinemath-cas.global.min.js` is 185 KB gzipped (it was 142); the builds without it grow by 2 or 3 KB.
+
+- **Math in a line of Markdown sits on the text's baseline** (it was 0.1 to 0.4 em off for a fraction, a root or a sum).
+- **∪ ∩ ∈ ≤ ≥ ≈ ≠ ∇ ∂ come from the math font on every system**; some fell back to the page's own font, at another size.
+- **Brackets that were missing are drawn:** `(dy/dx)^2`, `sin(x * 2)`, `(a + b)_1^2`.
+- **Markdown:** a `$` after a space never closes math ("$5 and $10" stays text), a code span doesn't run across a blank
+  line, and list items with several blank lines between them stay one list.
+- **The keyboard:** arrow keys, Home and Escape that a formula has no use for reach the page, so it still scrolls.
+- **Limits, so a few short lines can't fill a page's memory:** saved variables written out may add 10,000 parts to one
+  formula and 100,000 to a text (a formula past that is marked like math that doesn't read, with the reason), and a
+  text's tables may add 100,000 empty cells to rows shorter than their heading.
+- **Faster:** redrawing a text whose variables change, and texts with many code spans.
+
+### @mathzetta/cas 0.4.0
+
+**Much more of a first course in algebra and calculus**, with steps. Every new method checks its own answer (an
+antiderivative by its slope, a limit near the point, a solution in the equations as given) and gives none rather than
+one that fails. One test expectation changed (sin x·cos 2x = 0, below).
+
+- **Integrals:** partial fractions with repeated factors and with roots (1/(x²(x − 1)²), 1/(x² − 2), 1/(x⁴ + 1)); every
+  product of powers of sin and cos, tan and sec (sin⁴x, sin²x·cos²x, tan³x·sec x); √ of any quadratic, with x = a sin θ,
+  a tan θ or a sec θ; fractions in e^x (1/(1 + e^x)), in √x or ∛x, in sin x and cos x (t = tan(x/2)); 1/(1 + cos x),
+  sin(ln x), √(1 + cos x), |x|·xⁿ. A definite integral splits |x − 1| where it turns, and takes an antiderivative that
+  jumps (tan(x/2) at π) in pieces.
+- **Limits** where L'Hôpital's rule goes on and on: e^x/x²⁰, x!/xˣ, ln x/x^0.1 by which grows faster (steps `limit.growth`,
+  `limit.dominant`), 1/sin²x − 1/x² by the first terms of a series (`limit.series`); x²·ln x at 0⁺, sec, csc and cot at
+  their poles, differences of logs.
+- **Equations:** exponentials with one base (4^x − 2^x = 2) or with different ones, by logs (3^x = 5^(x + 1)); several
+  logs, of different bases too; √(x + 5) + √x = 5; x^(2/3) − x^(1/3) = 6; |x − 1| + |x + 2| = 5; quadratics in x² + px;
+  trig equations with several angles or functions (sin 2x = cos x, sin x + cos x = 1, sec²x = tan x + 1, sin 3x = sin x),
+  and those of sec, csc and cot. cos x = 2 and 2^x = −1 say why there is no solution.
+- **Trig answers with different periods are listed over one they share** (step `solve.one-period`): sin 2x = sin 3x is −3π/5,
+  −π/5, 0, π/5, 3π/5 and π, every 2π; sin x·cos 2x = 0 is −π/4, 0 and π/4, every π (`period` was null, and nothing said how
+  they come back). Answers of two factors at once keep both periods: (cos x − 1)(cos(3x/2) − 1) = 0 lost 2π. `period` is still
+  null where they share none.
+- **`solve(...).complete`:** are these all the solutions? `false` when a part is unsolved, or when some were found by a
+  search by numbers (x = cos x). The real roots of a polynomial are now counted, so `{ approximate }` gives them all, to any
+  number of digits, and `complete` is true.
+- **`solveSystem` solves systems that aren't linear** (y = x² with y = x + 2, x² + y² = 25 with xy = 12, three unknowns)
+  and with letters in the coefficients. New: `solutions`, every one, and **the status `'several'`** (`solution` is
+  null then). Code that takes any status but `'one'` and `'many'` for "no solution" must be told about it. These systems
+  threw a CasError; those with some solution that can't be found still do.
+- **`factor`** in several letters (ax + ay + bx + by, x² + 5xy + 6y², x² − 2x + 1 − y²), of polynomials with no rational
+  root (x⁴ + 4, x⁴ + x² + 1), and in e^x, sin x … (e^(2x) − 1).
+- **`simplify`:** √(3 + 2√2), √(x² + 2x + 1) = |x + 1|, 1/(1 + √2) = √2 − 1, ln 6 − ln 2 = ln 3, ln 8/ln 2 = 3, e^(−ln x) = 1/x,
+  ln(1/e²) = −2, 2^(x + 1) − 2^x, (n + 1)!/n!, sec²x − 1.
+- **Some answers are shorter than before:** ∫ of a fraction with a repeated factor (3 ln|x − 1| − 8/(x − 1): it had −3x/(x − 1)
+  − 5/(x − 1)), ln(x²) = 4 (±e², not ±√(e⁴)), 2 cos²x = 1 (multiples of π/4, not arccos(√2/2)), and what `simplify` and `factor` can
+  now do. A line of the steps writes a − 1/y, not a + (−1/y).
+- `dist/cas.esm.min.js` is 338 KB, 106 KB gzipped (it was 225 and 70).
+
+**Fixes** from some 200,000 random problems checked against numbers (and mpmath). The steps of a problem that was
+answered correctly are the same but where a shorter way was found.
+
+- **x + ln 6 = x + ln 2 + ln 3 is true for every x** (it had "no solution"): what is left without the unknown is worked
+  out, not read. So for a coefficient that is 0 without looking it, and in linear systems.
+- **`approximate` gives right digits everywhere, and `exact` is proven.** Every value carries a bound on its error, and
+  more digits are taken until the ones shown are sure. `1/e^(-90)` was 1.25e39 (it is 1.22…e39), `1/e^(-100)` was refused,
+  `sin(10^30)` was wrong from its ninth digit on, √(10⁻⁵⁰) was an "exact" 0 and ⌊(√2)²⌋ an "exact" 1. tan(π/2), 1/(√2·√3 − √6) and 0⁰ have
+  no value and say so. `floor(pi)` is exact; a value taken for 0 because 500 digits can't tell it from 0 never is.
+- **A power such as 2^1.0001 or 1.05^1.2345 no longer overflows the stack**, wherever it comes up (`substitute`, `solve`,
+  `integrate`). Nor does factoring or simplifying (x + 1)² − (x + 1)·y, or any sum whose terms share a bracket and whose
+  first term is negative.
+- **Definite integrals find every pole between the limits** (sec²x from π to 2π, tan x from 4 to 5, 2x·tan(x²) from 2 to
+  3 were given numbers), and one at a limit: tan x from 0 to π/2 diverges.
+- **Equations that hold on part of the line say where:** |x| = x is `x ≥ 0` (it was "true for every x"), with the `pieces`
+  and `intervals` an inequality has and a step, `solve.where`. x/x = 1 is `true for every x except 0`, with `except`.
+- **Equations that lost answers:** a number in front of an absolute value or a root (−|x| = x − 4, x − 3√x = 4), a power
+  with an even top (x^(2/3) = 4 is −8 or 8: the new rule `iso-even-fractional-power`, with the predicates `isEvenOverOdd`
+  and `mayBePositive`), very large or small answers (ln(3x) = −200).
+- **Answers that repeat are checked at their repeats** (step `solve.repeats`): (1 − cos x)/x = 0 is 2π, … (it was "no
+  solution"), and x·sin x = 0 on [0, 7] has 2π too. `period` is set only when every answer repeats by it: null for
+  (x − 1)·sin x = 0, 2 for sin(πx) = 0, 2π for sin(cos x) = 0. Answers on an interval that may not be all of them leave the
+  equation in `unsolved`.
+- **Inequalities:** |x| > x is x < 0 (it was "no solution"); a tangent's poles are points of the chart, so tan x > 1 on an
+  interval is right; an end is included only when the inequality holds at it, compared exactly (x·ln x ≥ 0 is x ≥ 1).
+- **Numeric roots:** none that only the squared equation has (√(x + 1) = x³ − 2 has one, not two), none twice, small ones to
+  every digit and each right to its last; when none is found the equation is `unsolved`, not without solution.
+- **No tolerance decides that a number is 0:** √x = −10⁻¹³ has no solution, (1 + 10⁻¹³)^x goes to ∞, and
+  `equivalent('10^(-26)', '0')` is false.
+- `diff` of a function whose inside is a number (arccos(x/x)) no longer throws "division by zero".
+- **Faster:** `(x + sin(x) + 1)^10` takes half a second (it was 8 to 13), a trig equation on an interval 10 to 40 ms (2 s),
+  numeric roots 50 ms (6 s).
+- The explanation of an answer dropped because the equation has no value there now says that ("the original equation has
+  no value there"); it said the two sides were not equal.
+
 ## mathzetta 1.6.0 and @mathzetta/inlinemath 0.5.0
 
 Published 2026-12-05 (Inline Math's CAS builds carry @mathzetta/cas 0.3.6). Notation from papers and blog posts — set theory, norms,

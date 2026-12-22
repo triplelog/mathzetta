@@ -12,7 +12,7 @@ export {
     parse, parseTree, fromPostfix, toPostfix, walk, firstVariable,
     operator, precedenceOf, isCustomFunction, VARIADIC,
     GREEK, needsBrackets, unaryNeedsBrackets, isMinusOneTimes, isImplicitProduct, isVariable,
-    firstLeaf, customName, derivativeOrder, bracketedSides, bracketOp,
+    firstLeaf, customName, derivativeOrder, bracketedSides, bracketOp, raisedAsWritten,
     MATRICES, matrixRows,
 } from 'mathzetta';
 export { toSpeechSegments, toAudioSpeech } from 'mathzetta/speech';

@@ -83,14 +83,29 @@ function boundBy(node) {
 }
 
 /**
+ * How many parts (numbers, letters, operations, and the names written out on the way) saved variables may put into
+ * one formula, and into all of a text's formulas together. A := x+x, B := A+A, C := B+B … doubles at every step: 26 of those, 300 characters
+ * a visitor can type, ran out of memory.
+ */
+export const MAX_PARTS = 10000;
+export const MAX_PARTS_IN_TEXT = 100000;
+
+/**
  * Every saved name in a tree replaced by its own tree (which may use other saved names).
  * `lookup(name)` gives a saved name's tree, or null. A name inside its own definition is left as it is.
+ * `room.left` is how many more parts the text's formulas may take from saved variables: it is counted down.
  * @returns {{ tree: object, changed: boolean }}
+ * @throws when what the names stand for is longer than MAX_PARTS, or than the room left
  */
-export function substitute(tree, lookup) {
+export function substitute(tree, lookup, room = { left: MAX_PARTS_IN_TEXT }) {
     let changed = false;
+    let added = 0;   // parts that came out of a saved variable
     const seen = new Set();
     const visit = (node, bound = NONE) => {
+        if (seen.size) {
+            if (++added > MAX_PARTS) throw new Error(`Too long to draw: with its saved variables written out, this has more than ${MAX_PARTS.toLocaleString('en-US')} parts`);
+            if (--room.left < 0) throw new Error(`Too long to draw: the saved variables in this text, written out everywhere they are used, have more than ${MAX_PARTS_IN_TEXT.toLocaleString('en-US')} parts`);
+        }
         const name = nameOf(node);
         if (name !== null) {
             if (!seen.has(name) && !bound.has(name)) {
