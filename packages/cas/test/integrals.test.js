@@ -212,3 +212,26 @@ suite('integrals: what a method finds is held to numbers', () => {
     }
   });
 });
+
+suite('integrals: found while making the videos', () => {
+  const ids = (f) => cas.integrate(f, 'x').steps.map((s) => s.id);
+  test('partial fractions of the whole fraction, not of each term of its top', () => {
+    const r = cas.integrate('(2x + 1)/(x^2 - 1)', 'x');
+    equal(r.steps[0].id, 'integrate.partial-fractions');
+    equal(ids('(2x + 1)/(x^2 - 1)').filter((id) => id === 'integrate.partial-fractions').length, 1);
+    assert(!ids('(x + 3)/(x^2 + x)').includes('integrate.expand'));
+  });
+  test('linear factors beside a quadratic: the simple fractions are a line of their own', () => {
+    const r = cas.integrate('1/(x^3 + x)', 'x');
+    equal(r.steps[0].id, 'integrate.partial-fractions');
+    equal(r.steps[0].to, cas.normal('int(1/x - x/(x^2 + 1), x)').s);
+    assert(cas.equivalent(cas.diff(r.result, 'x').result, '1/(x^3 + x)'));
+  });
+  test('a sum over a quadratic with no real roots: its log and its arctangent at once', () => {
+    deepEqual(ids('(x + 2)/(x^2 + 2x + 5)'), ['integrate.complete-square']);
+  });
+  test('u = e^x: ln(e) is not written', () => {
+    for (const step of cas.integrate('1/(1 + e^x)', 'x').steps) assert(!step.to.includes('e ln'), step.to);
+    assert(cas.integrate('1/(1 + 2^x)', 'x').steps.some((step) => step.to.includes('2 ln')));
+  });
+});

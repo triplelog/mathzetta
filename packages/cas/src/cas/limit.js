@@ -558,9 +558,11 @@ class Limits {
       }
       return normal(op('/', [n, xp]));
     };
-    const next = op('/', [normal(scale(N)), normal(scale(D))]);
+    const [top, bottom] = [normal(scale(N)), normal(scale(D))];
+    const next = bottom.s === '1' ? top : op('/', [top, bottom]);   // (x + sin x)/x is 1 + sin(x)/x, not that over 1
     (this.divided ??= new Set()).add(f.s);
     this.step('limit.divide-power', 'Divide by the highest power', f, next, { f, power: half === 1 ? sym(v) : xp });   // x, not x to the first
+    if (next === top) return this.of(next, depth + 1);
     return this.quotient(next, next.args[0], next.args[1], depth + 1);
   }
 
@@ -713,7 +715,8 @@ class Limits {
     if (l.fin) {
       if (POLES[name] && this.isExactZero(op(POLES[name], [l.fin]))) return this.blowUp(f);   // tan at π/2
       const put = normal(op(name, [l.fin]));
-      if (hasValue(put)) return fin(this.cas.simplify(put, { steps: false }).result);
+      // (sin(x + h) as h → 0 is sin(x): another letter stands for a number the function has a value at)
+      if (hasValue(put) || freeSymbols(put).size) return fin(this.cas.simplify(put, { steps: false }).result);
       if (name === 'ln' && isZero(l)) return inf(-1);   // ln of something going to 0⁺
       if (['tan', 'sec', 'csc', 'cot'].includes(name)) return this.blowUp(f);
       throw new CasError(`${name} has no value at the limit of its argument`);

@@ -428,3 +428,22 @@ suite('yaml and text: round trips and readable output', () => {
     equal(t('0 1 2 (]'), '(0, 1]');
   });
 });
+
+suite('found while making the videos', () => {
+  test('a derivative from its definition: the other letter stands for a number', () => {
+    for (const [f, d] of [['(sin(x + h) - sin(x))/h', 'cos(x)'], ['(ln(x + h) - ln(x))/h', '1/x'], ['(e^(x + h) - e^x)/h', 'e^x'], ['(sqrt(x + h) - sqrt(x))/h', '1/(2sqrt(x))']]) {
+      assert(cas.equivalent(cas.limit(f, 'h', '0').result, d), f);
+    }
+  });
+  test('divided by the highest power: nothing is left over 1', () => {
+    for (const step of cas.limit('(x + sin(x))/x', 'x', 'infinity').steps) assert(!/ 1 \/$/.test(step.to), step.to);
+  });
+  test('a percentage is a number', () => {
+    equal(cas.simplify('20% of 50').text, '10');
+    equal(cas.simplify('100/20% of 50').text, '10');
+    equal(cas.simplify('12.5%').text, '1/8');
+    equal(cas.solve('15% of x = 45', 'x').text, 'x = 300');
+    equal(cas.approximate('20% + 1').text, '1.2');
+    equal(parse('20%').value, 0.2);
+  });
+});

@@ -154,6 +154,11 @@ answered correctly are the same but where a shorter way was found.
 - `diff` of a function whose inside is a number (arccos(x/x)) no longer throws "division by zero".
 - **Faster:** `(x + sin(x) + 1)^10` takes half a second (it was 8 to 13), a trig equation on an interval 10 to 40 ms (2 s),
   numeric roots 50 ms (6 s).
+- **A percentage is a number:** `20% of 50` simplifies to 10, and `15% of x = 45` has the answer 300 (`20%` was a letter).
+- **Limits with another letter in them:** (sin(x + h) − sin(x))/h as h → 0 is cos x; so for ln, tan, eˣ. They threw a CasError.
+- **Shorter work:** (2x + 1)/(x² − 1) is split into simple fractions once, not term by term of its top; 1/(x³ + x) shows
+  1/x − x/(x² + 1) as a line; (x + 2)/(x² + 2x + 5) takes its log and its arctangent at once; u = eˣ leaves no ln(e); a limit
+  divided by its highest power is not left over 1.
 - The explanation of an answer dropped because the equation has no value there now says that ("the original equation has
   no value there"); it said the two sides were not equal.
 

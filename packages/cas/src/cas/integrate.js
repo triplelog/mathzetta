@@ -96,11 +96,15 @@ function strategy(cas, node, depth, met) {
   // a top of at least the bottom's degree, (x + 1)/(x - 1): divided before anything is multiplied out
   const divided = rationalFunction(cas, node, x, v, true);
   if (divided) return divided;
+  // (2x + 1)/(x² - 1): simple fractions of the whole, not of each term of its top
+  const split = x.k === 'mul' ? rationalFunction(cas, node, x, v) : null;
+  if (split?.steps[0].id === 'integrate.partial-fractions' && canon(split.node.args[0]).k === 'add') return split;
+  if (split?.steps[0].id === 'integrate.complete-square' && together(x).num.k === 'add') return split;   // (x + 2)/(x² + 2x + 5): a log and an arctangent at once
   // 1. multiply out
   const expanded = expand(x);
   if (display(expanded).s !== g.s && expanded.k === 'add') {
     // (repeated or irrational factors below: the fraction as a whole, not each term of its top)
-    const fractions = x.k === 'mul' && !rationalFunction(cas, node, x, v) ? attempt(node, v, () => partialFractions(cas, node, v, recur)) : null;
+    const fractions = x.k === 'mul' && !split ? attempt(node, v, () => partialFractions(cas, node, v, recur)) : null;
     if (fractions) return fractions;
     const next = integral(display(expanded), w);
     const opened = { node: next, steps: [cas.step('integrate.expand', 'Multiply out', ['expand'], node, next, {})] };
@@ -410,6 +414,11 @@ function rationalFunction(cas, node, x, v, divideOnly = false) {
   const L = roots.reduce((acc, r) => polyMultiply(acc, [r.neg(), Q.of(1)]), [Q.of(1)]);
   const { q: BC } = polyDivide(numerator, L);
   const [C, B] = [BC[0] ?? Q.ZERO, BC[1] ?? Q.ZERO];
+  // with linear factors too, 1/(x(x² + 1)): the simple fractions first, 1/x - x/(x² + 1); then each on its own
+  if (terms.length) {
+    const next = integral(display(add([...terms, div(fromCoefficients([C, B], v), fromCoefficients(polyDivide(q, L).q, v))])), sym(v));
+    return { node: next, steps: [cas.step('integrate.partial-fractions', 'Partial fractions', ['partial-fractions'], node, next, {})] };
+  }
   // Q = ax² + bx + c = a((x + b/2a)² + D/4a²) with D = 4ac − b²: (Bx + C)/Q = (B/2a)·Q′/Q + (C − Bb/2a)/Q
   const [c0, b0, a0] = polyDivide(q, L).q;   // the quadratic: q over its linear factors, exactly
   const D = Q.of(4).mul(a0).mul(c0).sub(b0.mul(b0));
@@ -419,8 +428,7 @@ function rationalFunction(cas, node, x, v, divideOnly = false) {
   const root = op('sqrt', [qn(D)]);
   const lnTerm = op('*', [qn(logPart), op('ln', [op('abs', [display(Qnode)])])]);
   const arctanTerm = op('*', [op('/', [op('*', [whole(2), qn(arcPart)]), root]), op('arctan', [op('/', [display(fromCoefficients([b0, a0.mul(Q.of(2))], v)), root])])]);
-  const rationalPart = terms.length ? integral(display(add(terms)), sym(v)) : whole(0);
-  const next = normal(op('+', [op('+', [rationalPart, lnTerm]), arctanTerm]));
+  const next = normal(op('+', [lnTerm, arctanTerm]));
   return { node: next, steps: [cas.step('integrate.complete-square', 'Complete the square', ['partial-fractions'], node, next, { Q: display(Qnode) })] };
 }
 

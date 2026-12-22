@@ -467,7 +467,8 @@ export function exponentials(cas, node, v, recur) {
   const U = sym(letterFor(v));
   const inU = found.write(U);
   if (freeSymbols(inU).has(v)) return null;
-  const speed = normal(build('r b ln *', { r: found.rate, b: found.base }));   // du = rate·ln(base)·u dx
+  // du = rate·ln(base)·u dx, and ln(e) is 1
+  const speed = normal(build(found.base.s === 'e' ? 'r' : 'r b ln *', { r: found.rate, b: found.base }));
   const inner = oneFraction(op('/', [inU, U]));   // (1/(rate·ln base) stands in front)
   return substituted(cas, node, v, U, inner, recur, { over: speed, logOfU: normal(op('*', [speed, sym(v)])), id: 'integrate.exponential-substitution', name: 'Substitute the exponential', values: { dx: normal(op('/', [exactNum('1'), op('*', [speed, U])])) } }, found.kernel);
 }

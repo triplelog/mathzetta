@@ -97,6 +97,7 @@ Q.HALF = new Q(1n, 2n);
 
 /** A numeric token read exactly ("3", "-0.25", "1e-9", "2.5E3"), or null (Infinity, NaN, x). */
 export function fromToken(token) {
+  if (/\d%$/.test(token)) return fromToken(String(token).slice(0, -1))?.div(Q.of(100)) ?? null;
   const m = /^(-?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(String(token));
   if (!m || (m[2] === '' && !m[3])) return null;
   const [, sign, whole, part = '', exp = '0'] = m;

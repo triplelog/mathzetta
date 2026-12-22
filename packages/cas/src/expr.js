@@ -56,11 +56,13 @@ export function exactNum(token) {
 }
 
 const DECIMAL = /^-?\d+(\.\d+)?$/;
+const PERCENT = /^-?\d+(\.\d+)?%$/;   // MathZetta's token for a percentage: a number, a hundredth of what it says
 
 /** Build a leaf from a raw token, classifying numbers automatically. */
 export function leaf(token) {
   const t = String(token);
   if (DECIMAL.test(t)) return exactNum(t);
+  if (PERCENT.test(t)) return Object.freeze({ type: NUM, token: t, value: Number(t.slice(0, -1)) / 100, args: NO_ARGS, s: t });
   if (t !== '' && !/\s/.test(t)) {
     const n = Number(t);
     if (Number.isFinite(n)) return num(n);
