@@ -10,7 +10,7 @@ name: Arithmetic and basic algebra
 rules:
   # ---- evaluate what is already numeric --------------------------------
   - id: fold-arithmetic
-    name: Work it out
+    name: Evaluate arithmetic
     pattern: a b +
     when:
       a: [isNumber]
@@ -21,7 +21,7 @@ rules:
     tags: [fold, minor]
 
   - id: fold-subtract
-    name: Work it out
+    name: Evaluate arithmetic
     pattern: a b -
     when:
       a: [isNumber]
@@ -32,18 +32,18 @@ rules:
     tags: [fold, minor]
 
   - id: fold-multiply
-    name: Work it out
+    name: Evaluate arithmetic
     pattern: a b *
     when:
       a: [isNumber]
       b: [isNumber]
     output: a b *
     fold: true
-    explain: "{a} x {b} = {result}."
+    explain: "{a} × {b} = {result}."
     tags: [fold, minor]
 
   - id: fold-divide
-    name: Work it out
+    name: Evaluate arithmetic
     pattern: a b /
     when:
       a: [isNumber]
@@ -54,13 +54,13 @@ rules:
     tags: [fold, minor]
 
   - id: fold-negate
-    name: Work it out
+    name: Evaluate arithmetic
     pattern: a neg
     when:
       a: [isNumber]
     output: a neg
     fold: true
-    explain: "The opposite of {a} is {result}."
+    explain: "-({a}) = {result}."
     tags: [fold, minor]
 
   # ---- identities ------------------------------------------------------
@@ -69,14 +69,14 @@ rules:
     pattern: a 0 +
     commutative: true
     output: a
-    explain: "Adding 0 changes nothing, so this is just {a}."
+    explain: "Adding 0 leaves {a} unchanged."
     tags: [identity, minor]
 
   - id: subtract-zero
     name: Subtracting zero
     pattern: a 0 -
     output: a
-    explain: "Taking away 0 changes nothing, so this is just {a}."
+    explain: "Subtracting 0 leaves {a} unchanged."
     tags: [identity, minor]
 
   - id: multiply-one
@@ -84,14 +84,14 @@ rules:
     pattern: a 1 *
     commutative: true
     output: a
-    explain: "Multiplying by 1 changes nothing, so this is just {a}."
+    explain: "Multiplying by 1 leaves {a} unchanged."
     tags: [identity, minor]
 
   - id: divide-one
     name: Dividing by one
     pattern: a 1 /
     output: a
-    explain: "Dividing by 1 changes nothing, so this is just {a}."
+    explain: "Dividing by 1 leaves {a} unchanged."
     tags: [identity, minor]
 
   - id: multiply-zero
@@ -103,26 +103,26 @@ rules:
     tags: [identity, minor]
 
   - id: zero-divided
-    name: Zero divided by something
+    name: Zero divided by a number
     pattern: 0 a /
     when:
       a: [isNotZeroLiteral]
     output: "0"
-    explain: "0 shared into any number of parts is still 0."
+    explain: "0 divided by any nonzero quantity is 0."
     tags: [identity, minor]
 
   - id: power-of-one
     name: Power of one
     pattern: a 1 ^
     output: a
-    explain: "{a} to the first power is just {a}."
+    explain: "{a}¹ = {a}."
     tags: [identity, minor]
 
   - id: ln-of-e
     name: Log of e
     pattern: =e ln
     output: "1"
-    explain: "The natural log of e is 1."
+    explain: "ln(e) = 1."
     tags: [identity, minor]
 
   - id: power-of-zero
@@ -131,7 +131,7 @@ rules:
     when:
       a: [isNotZeroLiteral]
     output: "1"
-    explain: "Anything (except 0) raised to the power 0 is 1."
+    explain: "Any nonzero value to the power 0 is 1."
     tags: [identity, minor]
 
   # (x^2)^2 shows up when the chain rule meets a power: (x²)² → x⁴
@@ -143,7 +143,7 @@ rules:
       n: [isNumber]
     output: a m n * ^
     fold: true
-    explain: "A power of a power multiplies the exponents: {m} times {n} is {result}."
+    explain: "Multiply the exponents: {m} × {n} = {result}."
     tags: [collect, minor]
 
   # ---- cancellation ----------------------------------------------------
@@ -151,7 +151,7 @@ rules:
     name: Subtracting itself
     pattern: a a -
     output: "0"
-    explain: "{a} minus itself leaves 0."
+    explain: "{a} - {a} = 0."
     tags: [cancel]
 
   - id: divide-self
@@ -160,37 +160,37 @@ rules:
     when:
       a: [isNotZeroLiteral]
     output: "1"
-    explain: "{a} divided by itself is 1."
+    explain: "{a} / {a} = 1."
     tags: [cancel]
 
   - id: double-negate
-    name: Two negatives
+    name: Double negative
     pattern: a neg neg
     output: a
-    explain: "The opposite of the opposite of {a} is {a} again."
+    explain: "Two minus signs cancel: -(-{a}) = {a}."
     tags: [cancel]
 
   - id: multiply-negative-one
-    name: Times negative one
+    name: Multiply by -1
     pattern: a -1 *
     commutative: true
     output: a neg
-    explain: "Multiplying by -1 just flips the sign of {a}."
+    explain: "Multiplying by -1 flips the sign of {a}."
     tags: [sign, minor]
 
   # ---- collecting terms ------------------------------------------------
   - id: add-self
-    name: Something plus itself
+    name: Combine identical terms
     pattern: a a +
     output: a 2 *
-    explain: "{a} plus another {a} is two of them."
+    explain: "{a} + {a} = 2·{a}."
     tags: [collect, minor]
 
   # Numbers separated by a nested multiplication cannot reach each other
   # otherwise, so 3*(2*x) would sit there unfinished. Differentiation produces
   # exactly this shape all the time.
   - id: regroup-number-product
-    name: Multiply the numbers first
+    name: Multiply constants
     pattern: a b c * *
     commutative: true
     when:
@@ -198,11 +198,11 @@ rules:
       b: [isNumber]
     output: a b * c *
     fold: true
-    explain: "{a} and {b} are both numbers, so multiply them together first."
+    explain: "Multiply {a} and {b} first."
     tags: [collect, minor]
 
   - id: collect-like-terms
-    name: Collect like terms
+    name: Combine like terms
     pattern: x m * y n * +
     commutative: true
     when:
@@ -212,16 +212,16 @@ rules:
       - [sameAs, x, y]
     output: x m n + *
     fold: true
-    explain: "{m} lots of {x} plus {n} lots of {x} makes {result}."
+    explain: "Combine {m}·{x} and {n}·{x} to get {result}."
     tags: [collect, minor]
 
   - id: distribute
-    name: Distribute over a sum
+    name: Distribute
     pattern: a b c + *
     commutative: true
     when:
       a: [isNumber]
     output: a b * a c * +
-    explain: "Share the {a} across both parts: {b} and {c} each get multiplied."
+    explain: "Multiply both {b} and {c} by {a}."
     priority: -1
     tags: [expand]

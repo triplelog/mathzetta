@@ -367,12 +367,12 @@ export function factorForm(x, kernels = false) {
         notes.push(...inner.notes);
       } else factors.push({ base: f.b, exp: f.e });
     }
-    return merge(coef, factors, notes);
+    return mergeFactors(coef, factors, notes);
   }
   return factorSum(x, kernels);
 }
 
-function merge(coef, factors, notes) {
+export function mergeFactors(coef, factors, notes) {
   const by = new Map();
   for (const f of factors) {
     const k = keyOf(f.base);
@@ -423,7 +423,7 @@ function factorSum(s, kernels) {
     // divided by one factor at a time: -(x + 1) is held as -x - 1, which cancels nothing in (x + 1)²
     const over = [N(Q.ONE.div(common)), ...shared.map((f) => powFactor(f.base, neg(f.exp)))];
     rest = add(terms.map((t) => mul([t, ...over])));
-    notes.push({ id: 'factor.common', values: { common: divisor } });
+    notes.push({ id: 'factor.common', values: { common: divisor }, took: { coef: common, shared, rest } });
   }
   // dividing can collapse the sum (x(2x + 3) - x² over -x is x - (2x + 3) = -x - 3): what is left is then
   // factored from the start, so its own sign and common factors come out too (x(x + 3), not -x(-x - 3))
@@ -431,9 +431,13 @@ function factorSum(s, kernels) {
   const tail = rest.k !== 'add' ? factorForm(rest, kernels) : again ? factorSum(rest, kernels) : factorPolynomial(rest, notes, kernels);
   if (again && notes.length) {   // one note for all that came out: x, not -x and then -1
     const more = tail.notes.findIndex((n) => n.id === 'factor.common');
-    if (more >= 0) notes[0].values.common = mul([notes[0].values.common, tail.notes.splice(more, 1)[0].values.common]);
+    if (more >= 0) {
+      const [{ values, took }] = tail.notes.splice(more, 1);
+      notes[0].values.common = mul([notes[0].values.common, values.common]);
+      notes[0].took = { coef: common.mul(took.coef), shared: [...shared, ...took.shared], rest: took.rest };
+    }
   }
-  return merge(common.mul(tail.coef), [...shared, ...tail.factors], [...notes, ...tail.notes.filter((n) => !notes.includes(n))]);
+  return mergeFactors(common.mul(tail.coef), [...shared, ...tail.factors], [...notes, ...tail.notes.filter((n) => !notes.includes(n))]);
 }
 
 const asFactor = (f) => (f.k === 'mul' && f.c.isOne && f.fs.length === 1 ? { b: f.fs[0].b, e: f.fs[0].e } : { b: f, e: ONE });
@@ -472,7 +476,7 @@ function factorPolynomial(s, notes, kernels) {
       if (more) coef = coef.mul(more.coef);
       factors.push(...(more?.factors ?? [left]).map((base) => ({ base, exp: ONE })));
     }
-    return merge(coef, factors, []);
+    return mergeFactors(coef, factors, []);
   }
   // a² - b², a³ ± b³ (in any variables)
   const two = termsOf(s);
@@ -486,7 +490,7 @@ function factorPolynomial(s, notes, kernels) {
         notes.push({ id: 'factor.squares', values: { a: ra, b: rb } });
         const f1 = factorForm(add([ra, neg(rb)]), kernels);
         const f2 = factorForm(add([ra, rb]), kernels);
-        return merge(f1.coef.mul(f2.coef), [...f1.factors, ...f2.factors], [...f1.notes, ...f2.notes]);
+        return mergeFactors(f1.coef.mul(f2.coef), [...f1.factors, ...f2.factors], [...f1.notes, ...f2.notes]);
       }
       if (n === 3 && ra && (rb || rbPlus)) {
         const r = rb ?? rbPlus;
@@ -495,20 +499,20 @@ function factorPolynomial(s, notes, kernels) {
         const lin = sign < 0 ? add([ra, neg(r)]) : add([ra, r]);
         const quad = add([pow(ra, N(Q.of(2))), sign < 0 ? mul([ra, r]) : neg(mul([ra, r])), pow(r, N(Q.of(2)))]);
         const f1 = factorForm(lin);
-        return merge(f1.coef, [...f1.factors, { base: quad, exp: ONE }], f1.notes);
+        return mergeFactors(f1.coef, [...f1.factors, { base: quad, exp: ONE }], f1.notes);
       }
     }
   }
   const several = factorLetters(s, { kernels });
   if (several) {
     notes.push(...several.how.map(({ id, ...values }) => ({ id: `factor.${id}`, values })));
-    return merge(several.coef, several.factors.map((base) => ({ base, exp: ONE })), []);
+    return mergeFactors(several.coef, several.factors.map((base) => ({ base, exp: ONE })), []);
   }
   return { coef: Q.ONE, factors: [{ base: s, exp: ONE }], notes: [] };
 }
 
 /** x^(1/n) when x is a perfect n-th power term (4x² → 2x), else null. */
-function nthRootOf(x, n) {
+export function nthRootOf(x, n) {
   const { coef, rest } = splitCoef(x);
   if (coef.sign < 0) return null;
   const top = exactRootQ(coef, n);
@@ -523,7 +527,7 @@ function nthRootOf(x, n) {
   return mul(parts);
 }
 
-function exactRootQ(q, n) {
+export function exactRootQ(q, n) {
   const r = (x) => {
     if (x < 0n) return null;
     let lo = 0n;
@@ -548,7 +552,7 @@ export function drawFactored({ coef, factors }) {
   for (const f of factors) {
     const negative = isN(f.exp) && f.exp.q.sign < 0;
     const e = negative ? N(f.exp.q.neg()) : f.exp;
-    const node = display(powFactor(f.base, e));
+    const node = f.held ?? display(powFactor(f.base, e));   // `held`: a base written another way (factoring.js)
     (negative ? bottom : top).push(node);
   }
   const product = (nodes) => nodes.reduce((acc, n) => (acc ? op('*', [acc, n]) : n), null);
@@ -642,7 +646,7 @@ export function cancel(x, kernels = false) {
     const keysA = new Set(a.factors.map((f) => keyOf(f.base)));
     const shared = b.factors.filter((f) => keysA.has(keyOf(f.base)));
     const factors = [...a.factors, ...b.factors.map((f) => ({ base: f.base, exp: neg(f.exp) }))];
-    const merged = merge(a.coef.div(b.coef), factors, [...a.notes, ...b.notes]);
+    const merged = mergeFactors(a.coef.div(b.coef), factors, [...a.notes, ...b.notes]);
     return { ...merged, canceled: shared.map((f) => f.base) };
   };
   const held = over(factorForm(num, kernels));

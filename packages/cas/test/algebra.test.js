@@ -5,6 +5,7 @@ import { suite, test, equal, assert } from './harness.js';
 import { parse as mz } from 'mathzetta';
 import { createCAS } from '../src/cas/index.js';
 import { numberAt } from '../src/cas/kernels.js';
+import { parse as readPostfix } from '../src/index.js';
 
 const cas = createCAS({ read: (t) => mz(t) });
 const POINTS = [[0.37, 1.31, 0.83, 2.6], [1.13, 0.42, -1.2, 0.7], [1.9, -2.2, 0.4, -1.1], [3.3, 0.71, 2.9, 1.7], [-0.61, 1.43, 1.1, -0.3], [-2.4, -0.77, -0.9, 0.2]];
@@ -69,13 +70,65 @@ table('factor: a polynomial in something else', 'factor', [
 
 suite('factor: how it was done', () => {
   const says = (input, explanation) => test(`${input}: ${explanation}`, () => equal(cas.factor(input).steps[0].explanation, explanation));
-  says('a x + 2a + b x + 2b', 'Group the terms: every group has the factor x + 2.');
-  says('x^2 y^2 - 3x y - 10', 'Read it as a quadratic in x: its discriminant is a perfect square, so it has two factors.');
-  says('e^(2x) - 9', 'Read it as a polynomial in e^x, and factor that.');
-  says('6x y + 9y', 'Take out the common factor 3y.');
+  says('a x + 2a + b x + 2b', 'Group the terms so each group shares the factor x + 2.');
+  says('x^2 y^2 - 3x y - 10', 'Treat this as a quadratic in x: its discriminant is a perfect square, so it splits into two factors.');
+  says('e^(2x) - 9', 'Treat this as a polynomial in e^x, and factor it.');
+  says('6x y + 9y', 'Factor out 3y.');
   test('letters in the quadratic formula: a square under the root comes out', () => {
     equal(cas.solve('x^2 - (a + b) x + a b = 0', 'x').text, 'x = a or x = b');
     equal(cas.solve('x^2 + 4a x + 3a^2 = 0', 'x').text, 'x = -3a or x = -a');
+  });
+});
+
+// each move on the way to the factors: what it is, and a line equal to the one given
+suite('factor: the moves', () => {
+  const moves = (input, ids, options) => test(`${input}: ${ids.join(', ')}`, () => {
+    const r = cas.factor(input, options);
+    equal(r.steps.map((s) => s.id).join(', '), ids.join(', '));
+    const given = cas.node(input);
+    for (const s of r.steps) for (const [x, y, a, b] of POINTS) {
+      const [p, q] = [given, readPostfix(s.to)].map((n) => numberAt(n, { x, y, a, b }));
+      if (Number.isFinite(p)) assert(Math.abs(p - q) < 1e-8 * Math.max(1, Math.abs(p)), `${input}: the line ${cas.format(readPostfix(s.to))} is not equal to it`);
+    }
+  });
+  moves('x^2 - 5x + 6', ['factor.pair']);
+  moves('x^2 - 9', ['factor.squares']);
+  moves('4x^2 - 9y^2', ['factor.squares']);
+  moves('sin(x)^2 - 1', ['factor.squares']);
+  moves('x^2 + 6x + 9', ['factor.square']);
+  moves('2x^2 + 4x + 2', ['factor.common', 'factor.square']);
+  moves('6x^2 + 5x - 6', ['factor.split-middle', 'factor.grouping']);
+  moves('12x^2 - 10x - 12', ['factor.common', 'factor.split-middle', 'factor.grouping']);
+  moves('2x^4 - 7x^2 + 3', ['factor.split-middle', 'factor.grouping']);
+  moves('x^3 + 8', ['factor.cubes-sum']);
+  moves('27x^3 - 8', ['factor.cubes-difference']);
+  moves('x^4 - 1', ['factor.squares', 'factor.squares']);
+  moves('x^4 - 5x^2 + 4', ['factor.pair', 'factor.squares', 'factor.squares']);
+  moves('x^3 + 2x^2 + 3x + 6', ['factor.grouping']);
+  moves('x^3 - 6x^2 + 11x - 6', ['factor.root', 'factor.pair']);
+  moves('-x^2 + 5x - 6', ['factor.common', 'factor.pair']);
+  moves('x^2 + 5x y + 6y^2', ['factor.pair']);
+  moves('(x^2 - 1)^2', ['factor.squares']);
+  moves('(x^2 - 5x + 6)/(x + 1)', ['factor.pair']);
+  // no move here fits: one step, as before
+  moves('x^4 + 4', ['factor']);
+  moves('x^2 + x - 1', []);
+  // and a quick solution is one step
+  moves('x^3 - 6x^2 + 11x - 6', ['factor'], { steps: 'brief' });
+  const says = (input, explanation) => test(`${input}: ${explanation}`, () => equal(cas.factor(input).steps[0].explanation, explanation));
+  says('x^2 - 5x + 6', 'Find two numbers that multiply to 6 and add to -5: -2 and -3.');
+  says('x^4 - 5x^2 + 4', 'Treat this as a quadratic in x^2. Find two numbers that multiply to 4 and add to -5: -1 and -4.');
+  says('9x^2 - 24x y + 16y^2', 'It is a perfect square: the squares of 3x and 4y, minus twice their product.');
+  says('6x^2 + 5x - 6', 'The leading and constant coefficients multiply to -36. Split the middle term using -4 and 9, which multiply to -36 and add to 5.');
+  says('x^3 - 6x^2 + 11x - 6', 'It equals 0 when x = 1, so x - 1 is a factor. Divide it out.');
+  test('with other factors beside it, the part is named', () => {
+    equal(cas.factor('2x^3 - 8x').steps[1].explanation, 'x^2 - 4 is a difference of squares: a² - b² = (a - b)·(a + b) with a = x and b = 2.');
+  });
+  test('solve says how it factored, a line for each move', () => {
+    const r = cas.solve('x^3 - 6x^2 + 11x - 6 = 0', 'x');
+    equal(r.steps.filter((s) => s.id === 'solve.factor').map((s) => `${s.explanation} ${cas.format(readPostfix(s.to))}`).join(' | '),
+      'It equals 0 when x = 1, so x - 1 is a factor. Divide it out. (x - 1)·(x^2 - 5x + 6) = 0 | Find two numbers that multiply to 6 and add to -5: -2 and -3. (x - 1)·(x - 2)·(x - 3) = 0');
+    equal(cas.solve('x^3 - 6x^2 + 11x - 6 = 0', 'x', { steps: 'brief' }).steps.filter((s) => s.id === 'solve.factor').length, 1);
   });
 });
 

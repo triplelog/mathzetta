@@ -173,11 +173,11 @@ suite('cas: systems, substitution, equivalence', () => {
   test('substitute', () => equal(cas.substitute('x^2 + y', { x: 3, y: 'z + 1' }).text, 'z + 10'));
   test('d/dx x = 1 is folded into the step that left it: sin x goes straight to cos x', () => {
     const names = (f) => cas.diff(f, 'x', { steps: true }).steps.map((s) => s.name);
-    equal(names('sin(x)').join(', '), 'Derivative of sine');
+    equal(names('sin(x)').join(', '), 'Derivative of sin');
     equal(cas.diff('sin(x)', 'x', { steps: true }).steps[0].to, 'x cos');
-    equal(cas.diff('sin(x)', 'x', { steps: true }).steps[0].explanation, 'Sine differentiates to cosine, times the derivative of x, which is 1.');
+    equal(cas.diff('sin(x)', 'x', { steps: true }).steps[0].explanation, 'The derivative of sin is cos, times the derivative of x, which is 1.');
     // worked in place, the 3 lands after cos(3x); the tidying puts it in front
-    equal(names('sin(3x)').join(', '), 'Derivative of sine, Constant multiple rule, Work out and collect');
+    equal(names('sin(3x)').join(', '), 'Derivative of sin, Constant multiple rule, Simplify and combine');
     for (const f of ['e^x', 'ln(x)', 'x^2 sin(x)', 'cos(x)^2']) assert(!names(f).includes('Derivative of the variable'), f);
     equal(names('x').join(', '), 'Derivative of the variable', 'd/dx x alone is still its own step');
   });
@@ -459,7 +459,7 @@ suite('cas: more integration methods', () => {
     // the integral in u is worked on a line of its own before cos x goes back: no line jumps from ∫ (u² − 1) du to the answer
     const inU = cas.integrate('sin(x)^3', 'x').steps[2];
     deepEqual([inU.from, inU.to], ['u 2 ^ 1 - u 2 int', 'u 3 ^ 3 / u -']);
-    equal(inU.explanation, 'Integrate term by term: add 1 to each power of u and divide by the new power.');
+    equal(inU.explanation, 'Integrate term by term: add 1 to each exponent of u and divide by the new exponent.');
     throws(() => cas.integrate('sin(x)^103', 'x'));
   });
   test('e^(ax)·sin(bx) by parts twice; products of sines and cosines', () => {
@@ -588,7 +588,7 @@ suite('cas: limits', () => {
     equal(L('\\lim_{x\\to\\infty} \\left(\\sqrt{x^2 + x} - x\\right)'), '1/2');
     equal(L('\\lim_{x\\to\\infty} \\left(x - \\sqrt{x^2 - 3x}\\right)'), '3/2');
     // divided by x, said as x (not "x to the first")
-    assert(cas.limit('\\lim_{x\\to\\infty} \\left(\\sqrt{x^2 + x} - x\\right)').steps.some((s) => s.explanation === 'Divide the top and the bottom by x.'));
+    assert(cas.limit('\\lim_{x\\to\\infty} \\left(\\sqrt{x^2 + x} - x\\right)').steps.some((s) => s.explanation === 'Divide numerator and denominator by x.'));
     equal(L('\\lim_{n\\to\\infty} \\frac{n}{n+1}'), '1');
     equal(L('\\lim_{x\\to\\infty} \\arctan x'), 'π/2');
   });
@@ -648,7 +648,7 @@ suite('cas: limits', () => {
     equal(cas.limit('0^x', 'x', '-∞').reason, '0 to a negative power has no value');
     equal(L('(1 + x)^(1/x)', 'x', 0), 'e', 'the exponent has no two-sided limit, the power has');
     deepEqual(cas.limit('(2 + 1/x)^x', 'x', '∞').steps.map((s) => s.id), []);
-    const forms = (f, ...rest) => cas.limit(f, ...rest).steps.filter((s) => s.id === 'limit.exp-log').map((s) => s.explanation.match(/is (\S+):/)[1]);
+    const forms = (f, ...rest) => cas.limit(f, ...rest).steps.filter((s) => s.id === 'limit.exp-log').map((s) => s.explanation.match(/form (\S+):/)[1]);
     deepEqual(forms('(1 + 1/x)^x', 'x', '∞'), ['1^∞']);
     deepEqual(forms('x^x', 'x', 0, { side: 'right' }), ['0^0']);
     deepEqual(forms('(1 + x)^(1/x)', 'x', 0).length, 1, 'the abandoned try leaves no steps');
@@ -783,7 +783,7 @@ suite('cas: steps are a chain, and the answers a board can show', () => {
 
   test('factoring takes the sign out of what is left: x(2x + 3) - x² is x(x + 3)', () => {
     equal(cas.factor('x(2x + 3) - x^2').text, 'x·(x + 3)');
-    equal(cas.factor('x(2x + 3) - x^2').steps[0].explanation, 'Take out the common factor x.');
+    equal(cas.factor('x(2x + 3) - x^2').steps[0].explanation, 'Factor out x.');
     equal(cas.simplify('(x(2x + 3) - x^2)/(2x + 3)^2').text, 'x·(x + 3)/(2x + 3)^2');
     equal(cas.factor('2x^3 + 3x^2').text, 'x^2·(2x + 3)');
   });
@@ -841,18 +841,18 @@ suite('cas: systems a row at a time, named identities, sides of a limit', () => 
     const r = cas.solveSystem(['x + y = 3', 'x - y = 1']);
     deepEqual(r.steps.map((s) => s.id), ['system.subtract', 'system.scale', 'system.subtract']);
     deepEqual(r.steps.map((s) => s.to), ['x y + 3 = -2 y * -2 = &', 'x y + 3 = y 1 = &', 'x 2 = y 1 = &']);
-    equal(r.steps[0].explanation, 'Subtract the first equation from the second one: x goes from it.');
-    equal(r.steps[1].explanation, 'Divide the second equation by -2, so that y stands alone in front.');
+    equal(r.steps[0].explanation, 'Subtract the first equation from the second equation to eliminate x.');
+    equal(r.steps[1].explanation, 'Divide the second equation by -2 so the coefficient of y is 1.');
     assert(chain(r.steps));
     equal(r.text, 'x = 2, y = 1');
   });
   test('a multiple is named, added when its sign is minus, and equations change places when they must', () => {
     const multiple = cas.solveSystem(['2x + 3y = 7', 'x - y = 1']);
-    equal(multiple.steps.at(-1).explanation, 'Subtract 3/2 times the second equation from the first one: y goes from it.');
+    equal(multiple.steps.at(-1).explanation, 'Subtract 3/2 times the second equation from the first equation to eliminate y.');
     assert(chain(multiple.steps));
     const added = cas.solveSystem(['x + y = 3', '-x + y = 1']);
     equal(added.steps[0].id, 'system.add');
-    equal(added.steps[0].explanation, 'Add the first equation to the second one: x goes from it.');
+    equal(added.steps[0].explanation, 'Add the first equation to the second equation to eliminate x.');
     const swapped = cas.solveSystem(['y = 2', 'x + y = 3'], ['x', 'y']);
     equal(swapped.steps[0].id, 'system.swap');
     equal(swapped.steps[0].to, 'x y + 3 = y 2 = &');
@@ -867,15 +867,15 @@ suite('cas: systems a row at a time, named identities, sides of a limit', () => 
   });
   test('the trig step says which identity did the work', () => {
     const why = (x) => cas.simplify(x).steps.filter((s) => s.id === 'simplify.trig').map((s) => s.explanation);
-    deepEqual(why('tan(x) cos(x)'), ['Write tan, sec, csc and cot with sin and cos, and cancel.']);
-    deepEqual(why('sec(x)^2 - tan(x)^2'), ['Write it with sin and cos, and use sin² + cos² = 1.']);
-    assert(why('sin(2x)/(2 sin(x))')[0].startsWith('Write the double angles out'));
-    assert(why('2 sin(x) cos(x)')[0].startsWith('Read the double-angle formulas backward'));
+    deepEqual(why('tan(x) cos(x)'), ['Rewrite tan, sec, csc, and cot in terms of sin and cos, then cancel.']);
+    deepEqual(why('sec(x)^2 - tan(x)^2'), ['Rewrite in terms of sin and cos, and apply sin² + cos² = 1.']);
+    assert(why('sin(2x)/(2 sin(x))')[0].startsWith('Expand the double angles'));
+    assert(why('2 sin(x) cos(x)')[0].startsWith('Apply the double-angle formulas in reverse'));
   });
   test('a rule file can still word the trig step in one go, or each identity by itself', () => {
     const one = createCAS({ read: (t) => mz(t), rules: [{ messages: { 'simplify.trig.pythagorean': 'Pythagoras.' } }] });
     equal(one.simplify('sec(x)^2 - tan(x)^2').steps.at(-1).explanation, 'Pythagoras.');
-    equal(one.simplify('tan(x) cos(x)').steps.at(-1).explanation, 'Write tan, sec, csc and cot with sin and cos, and cancel.');
+    equal(one.simplify('tan(x) cos(x)').steps.at(-1).explanation, 'Rewrite tan, sec, csc, and cot in terms of sin and cos, then cancel.');
     const all = createCAS({ read: (t) => mz(t), rules: [{ messages: { 'simplify.trig': 'An identity.' } }] });
     equal(all.simplify('sec(x)^2 - tan(x)^2').steps.at(-1).explanation, 'An identity.');
     equal(all.simplify('tan(x) cos(x)').steps.at(-1).explanation, 'An identity.');
@@ -895,7 +895,7 @@ suite('cas: systems a row at a time, named identities, sides of a limit', () => 
     const left = cas.limit('|x|/x', 'x', 0, { side: 'left' });
     equal(left.text, '-1');
     equal(left.steps[0].id, 'limit.abs');
-    equal(left.steps[0].explanation, 'x is negative on this side, so |x| is -x.');
+    equal(left.steps[0].explanation, 'x is negative on this side, so |x| simplifies to -x.');
     equal(cas.limit('|x|/x', 'x', 0, { side: 'right' }).text, '1');
     equal(cas.limit('\\lim_{x \\to 2^-} \\frac{|x - 2|}{x - 2}').text, '-1');
     equal(cas.limit('|x|/x', 'x', '-\\infty').text, '-1');
@@ -984,7 +984,7 @@ suite('cas: solving what derivatives give', () => {
       assert(r.steps.some((s) => s.id === 'solve.never-zero' || s.id === 'solve.never'), `${eq}: ${r.steps.map((s) => s.id)}`);
       assert(chain(r.steps), `${eq}: ${r.steps.map((s) => `${s.from} → ${s.to}`).join(' | ')}`);
     }
-    equal(solved('x e^x + e^x = 0').steps.find((s) => s.id === 'solve.never-zero').explanation, 'e^x is never 0, so the rest must be: divide both sides by it.');
+    equal(solved('x e^x + e^x = 0').steps.find((s) => s.id === 'solve.never-zero').explanation, 'e^x is never 0, so divide both sides by it.');
   });
   test('a polynomial in x^k: u = x^k first', () => {
     equal(solved('3x^4 + 2x^2 - 1 = 0').text, 'x = -sqrt(3)/3 or x = sqrt(3)/3');
@@ -1066,7 +1066,7 @@ suite('cas: three levels of detail', () => {
   });
   test('full writes out what the others do in passing', () => {
     deepEqual(ids(cas.solve('2x + 3 = 7', 'x', { steps: 'full' })), ['solve.both-subtract', 'solve.each-side', 'solve.both-divide', 'solve.each-side']);
-    deepEqual(cas.solve('2x + 3 = 7', 'x', { steps: 'full' }).steps.map((s) => s.explanation), ['Subtract 3 from both sides.', 'Work out each side.', 'Divide both sides by 2.', 'Work out each side.']);
+    deepEqual(cas.solve('2x + 3 = 7', 'x', { steps: 'full' }).steps.map((s) => s.explanation), ['Subtract 3 from both sides.', 'Simplify each side.', 'Divide both sides by 2.', 'Simplify each side.']);
     // one term at a time: the unknown's first
     deepEqual(cas.solve('3x - 6 = 2x + 5', 'x', { steps: 'full' }).steps.filter((s) => s.id.startsWith('solve.both')).map((s) => s.explanation), ['Subtract 2x from both sides.', 'Add 6 to both sides.']);
     // inside "… or …" too
@@ -1074,7 +1074,7 @@ suite('cas: three levels of detail', () => {
     deepEqual(ids(q).filter((id) => id.startsWith('solve.both')), ['solve.both-add', 'solve.both-add']);
     // the numbers, then the like terms
     deepEqual(ids(cas.simplify('2*3x + 4x - 1 + 5', { steps: 'full' })), ['normal.numbers', 'normal.collect']);
-    equal(cas.solve('3(x - 2) + 4 = 2x + 2*3', 'x', { steps: 'full' }).steps[1].explanation, 'Multiply out the brackets and collect like terms.');
+    equal(cas.solve('3(x - 2) + 4 = 2x + 2*3', 'x', { steps: 'full' }).steps[1].explanation, 'Expand the parentheses and combine like terms.');
     // the numbers where they stand: through a product (2·3x), across a sum (4 − 1), like terms left for the next step
     equal(cas.simplify('2*3x + 4 - 1 + 4x', { steps: 'full' }).steps[0].to, '6 x * 3 + 4 x * +');
     // …and one step when working out the numbers is all there is (3·4x³ − 2·1 + 0), or only a fraction is left to reduce
@@ -1156,14 +1156,14 @@ suite('cas: implicit differentiation', () => {
     deepEqual(r.steps.map((s) => s.id), ['implicit.both-sides', 'd-sum', 'd-power-of-variable', 'd-power-chain', 'd-constant', 'solve.move', 'solve.divide']);
     deepEqual(r.steps.map((s) => plain.format(plain.node(s.to))), ['d/dx (x^2 + y^2) = d/dx (25)', 'd/dx (x^2) + d/dx (y^2) = d/dx (25)', '2x + d/dx (y^2) = d/dx (25)',
       '2x + 2y·(dy/dx) = d/dx (25)', '2x + 2y·(dy/dx) = 0', '2y·(dy/dx) = -2x', 'dy/dx = -x/y']);
-    equal(r.steps[0].explanation, 'Differentiate both sides with respect to x, with y as a function of x: by the chain rule, d/dx (y^2) is 2y·(dy/dx).');
-    equal(r.steps[3].explanation, 'Bring the 2 down and drop the power by one, then multiply by the derivative of y.');
-    equal(r.steps[5].explanation, 'Keep the terms with dy/dx on the left and move the others to the right.');   // the stand-in letter is never seen
+    equal(r.steps[0].explanation, 'Differentiate both sides with respect to x, treating y as a function of x (by the chain rule, d/dx (y^2) is 2y·(dy/dx)).');
+    equal(r.steps[3].explanation, 'Bring down 2, subtract 1 from the exponent, and multiply by the derivative of y.');
+    equal(r.steps[5].explanation, 'Move the dy/dx terms to the left and everything else to the right.');   // the stand-in letter is never seen
     equal(plain.format(r.differentiated), '2y·(dy/dx) + 2x = 0');
     assert(r.steps.every((s) => !/′/.test(`${s.from} ${s.to} ${s.explanation}`)));
     // brief: the solving is folded away, and the answer still has its line
     deepEqual(cas.implicit('x^2 + y^2 = 25', { steps: 'brief' }).steps.map((s) => s.id), ['implicit.both-sides', 'd-power-of-variable', 'd-power-chain', 'implicit.solve']);
-    equal(cas.implicit('x^2 + y^2 = 25', { steps: 'brief' }).steps.at(-1).explanation, 'Solve for dy/dx: its terms on one side, the rest on the other, then divide by what multiplies it.');
+    equal(cas.implicit('x^2 + y^2 = 25', { steps: 'brief' }).steps.at(-1).explanation, 'Solve for dy/dx: move its terms to one side, move the rest to the other, and divide by its coefficient.');
     // nothing to solve: y = x² is done when both sides are differentiated
     deepEqual(cas.implicit('y = x^2').steps.map((s) => s.id), ['implicit.both-sides', 'd-power-of-variable']);
     // full: the same done to both sides, written out

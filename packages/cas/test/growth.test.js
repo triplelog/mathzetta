@@ -69,11 +69,11 @@ suite('limits: which method, and what it says', () => {
   });
   test('each kind of growth in its own words', () => {
     const last = (f) => limit(f, '∞').steps.at(-1).explanation;
-    equal(last('e^x/x^8'), 'As x → ∞, e^x outgrows x^8, as an exponential outgrows every power: e^x/x^8 goes to ∞.');
-    equal(last('ln(x)^6/x'), 'As x → ∞, x outgrows ln(x)^6, as a power outgrows every logarithm: ln(x)^6/x goes to 0.');
-    equal(last('4^x/x!'), 'As x → ∞, x! outgrows 4^x, as a factorial outgrows every exponential: 4^x/x! goes to 0.');
-    equal(last('5^x/7^x'), 'As x → ∞, 7^x outgrows 5^x: its exponent grows faster. So 5^x/7^x goes to 0.');
-    equal(last('(3^x + 4^x)/(4^x - 5)'), 'As x → ∞, the terms that grow fastest decide: 3^x + 4^x behaves like 4^x, and 4^x - 5 like 4^x.');
+    equal(last('e^x/x^8'), 'As x → ∞, e^x outgrows x^8 (exponentials outgrow every power), so e^x/x^8 → ∞.');
+    equal(last('ln(x)^6/x'), 'As x → ∞, x outgrows ln(x)^6 (powers outgrow every logarithm), so ln(x)^6/x → 0.');
+    equal(last('4^x/x!'), 'As x → ∞, x! outgrows 4^x (factorials outgrow every exponential), so 4^x/x! → 0.');
+    equal(last('5^x/7^x'), 'As x → ∞, 7^x outgrows 5^x because its exponent grows faster, so 5^x/7^x → 0.');
+    equal(last('(3^x + 4^x)/(4^x - 5)'), 'As x → ∞, the fastest-growing terms dominate: 3^x + 4^x behaves like 4^x, and 4^x - 5 behaves like 4^x.');
   });
   test('∞ − ∞ whose parts have a pole: no word of a side that is not the answer\'s', () => {
     deepEqual(ids('1/x - 1/sin(x)', '0').slice(0, 1), ['limit.combine']);

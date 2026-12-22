@@ -108,6 +108,7 @@ const UNARY = {
   neg: (x) => -x, abs: Math.abs, sqrt: Math.sqrt, ln: (x) => (x > 0 ? Math.log(x) : NaN), sin: Math.sin, cos: Math.cos, tan: Math.tan,
   sec: (x) => 1 / Math.cos(x), csc: (x) => 1 / Math.sin(x), cot: (x) => 1 / Math.tan(x), sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
   arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan, arcsec: (x) => Math.acos(1 / x), arccsc: (x) => Math.asin(1 / x), arccot: (x) => Math.PI / 2 - Math.atan(x),
+  arcsinh: Math.asinh, arccosh: Math.acosh, arctanh: Math.atanh,
 };
 
 /** node as an ordinary number, its letters from env; NaN where it has no real value, or is not known here. */

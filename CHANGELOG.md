@@ -94,10 +94,16 @@ one that fails. One test expectation changed (sin x·cos 2x = 0, below).
   product of powers of sin and cos, tan and sec (sin⁴x, sin²x·cos²x, tan³x·sec x); √ of any quadratic, with x = a sin θ,
   a tan θ or a sec θ; fractions in e^x (1/(1 + e^x)), in √x or ∛x, in sin x and cos x (t = tan(x/2)); 1/(1 + cos x),
   sin(ln x), √(1 + cos x), |x|·xⁿ. A definite integral splits |x − 1| where it turns, and takes an antiderivative that
-  jumps (tan(x/2) at π) in pieces.
+  jumps (tan(x/2) at π) in pieces. A log to another base is changed to natural logs (log₂ x, `integrate.change-of-base`),
+  and the inverse hyperbolic functions go by parts.
 - **Limits** where L'Hôpital's rule goes on and on: e^x/x²⁰, x!/xˣ, ln x/x^0.1 by which grows faster (steps `limit.growth`,
   `limit.dominant`), 1/sin²x − 1/x² by the first terms of a series (`limit.series`); x²·ln x at 0⁺, sec, csc and cot at
   their poles, differences of logs.
+- **0/0 is worked by algebra before L'Hôpital's rule**, as a course does it: the top multiplied out and canceled
+  (((x + h)² − x²)/h, steps `limit.expand` and `limit.cancel`), made one fraction ((1/(x + h) − 1/x)/h, `limit.one-fraction`),
+  a root's conjugate ((√(x + 1) − 1)/x, `limit.conjugate`), and the sum formulas with a limit that is known, for the
+  derivative of sin, cos, bˣ and ln from its definition (`limit.angle-sum`, `limit.power-sum`, `limit.known`). On
+  these lines a sum keeps the order it was typed in: √(x + h), not √(h + x). The answers are the same; these limits had one step, and for a derivative from its definition that step used the derivative.
 - **Equations:** exponentials with one base (4^x − 2^x = 2) or with different ones, by logs (3^x = 5^(x + 1)); several
   logs, of different bases too; √(x + 5) + √x = 5; x^(2/3) − x^(1/3) = 6; |x − 1| + |x + 2| = 5; quadratics in x² + px;
   trig equations with several angles or functions (sin 2x = cos x, sin x + cos x = 1, sec²x = tan x + 1, sin 3x = sin x),
@@ -115,12 +121,17 @@ one that fails. One test expectation changed (sin x·cos 2x = 0, below).
   threw a CasError; those with some solution that can't be found still do.
 - **`factor`** in several letters (ax + ay + bx + by, x² + 5xy + 6y², x² − 2x + 1 − y²), of polynomials with no rational
   root (x⁴ + 4, x⁴ + x² + 1), and in e^x, sin x … (e^(2x) − 1).
+- **`factor` shows how**, a step for each move, where it had one step from the problem to the answer: the common factor,
+  the two numbers that multiply to 6 and add to −5 (`factor.pair`), the middle term split and the terms grouped
+  (`factor.split-middle`, `factor.grouping`), a perfect square, a difference of squares, a sum or difference of cubes, a
+  root and the factor it gives (`factor.root`). **`solve` factors the same way**, its `solve.factor` steps worded so.
+  `{ steps: 'brief' }` keeps the one step. The messages are `factor.*`, to reword like any other.
 - **`simplify`:** √(3 + 2√2), √(x² + 2x + 1) = |x + 1|, 1/(1 + √2) = √2 − 1, ln 6 − ln 2 = ln 3, ln 8/ln 2 = 3, e^(−ln x) = 1/x,
   ln(1/e²) = −2, 2^(x + 1) − 2^x, (n + 1)!/n!, sec²x − 1.
 - **Some answers are shorter than before:** ∫ of a fraction with a repeated factor (3 ln|x − 1| − 8/(x − 1): it had −3x/(x − 1)
   − 5/(x − 1)), ln(x²) = 4 (±e², not ±√(e⁴)), 2 cos²x = 1 (multiples of π/4, not arccos(√2/2)), and what `simplify` and `factor` can
   now do. A line of the steps writes a − 1/y, not a + (−1/y).
-- `dist/cas.esm.min.js` is 338 KB, 106 KB gzipped (it was 225 and 70).
+- `dist/cas.esm.min.js` is 352 KB, 111 KB gzipped (it was 225 and 70).
 
 **Fixes** from some 200,000 random problems checked against numbers (and mpmath). The steps of a problem that was
 answered correctly are the same but where a shorter way was found.

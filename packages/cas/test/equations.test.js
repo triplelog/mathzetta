@@ -127,7 +127,7 @@ suite('equations: which way in, and what it says', () => {
   uses('arcsin(x) - arccos(x) = pi/6', 'solve.inverse-identity');
 
   test('a value the function never takes: said at once, not undone and rejected', () => {
-    for (const [equation, says] of [['3sin(x) = 5', 'sin(x) is never above 1 or below -1, so there is no solution here.'],
+    for (const [equation, says] of [['3sin(x) = 5', 'sin(x) stays between -1 and 1, so there is no solution here.'],
       ['sec(x) = 1/2', 'sec(x) is never between -1 and 1, so there is no solution here.'],
       ['|x + 2| = -3', '|x + 2| is never negative, so there is no solution here.'],
       ['e^(x + 1) = -2', 'e^(x + 1) is always positive, so there is no solution here.']]) {
@@ -206,7 +206,7 @@ suite('equations: are these all the solutions? (complete)', () => {
   row('(x - 2) (e^x - x - 3) = 0', { approximate: true }, 'x = -2.94753090254229 or x = 1.50524149579288 or x = 2', false);
   row('x = cos(x)', { approximate: 4 }, 'x = 0.7391', false);
   row('sin(x)^3 - 3sin(x) + 1 = 0', { approximate: 6 }, 'x = 0.354686 or x = 2.78691', true);
-  test('no real zero: said why', () => equal(solved('x^4 + x + 1 = 0').steps.at(-1).explanation, "The left side is 0 for no real x: Sturm's theorem counts the real zeros of a polynomial, and there are none here."));
+  test('no real zero: said why', () => equal(solved('x^4 + x + 1 = 0').steps.at(-1).explanation, "The left side is never 0 for real x. Sturm's theorem counts a polynomial's real zeros, and there are none here."));
   test('an inequality with such a polynomial is charted', () => equal(cas.solve('x^4 + x + 1 > 0', 'x').text, 'true for every x'));
   test('inequalities and equations true along a stretch', () => {
     equal(cas.solve('x^2 > 4', 'x').complete, true);

@@ -80,6 +80,13 @@ function strategy(cas, node, depth, met) {
   const recur = (f, u) => integralOf(cas, normal(f), u, depth + 1);
   const letters = attempt(node, v, () => letterSquares(cas, node, v));
   if (letters) return letters;
+  // a log to another base, log₂ x: ln x/ln 2, which every method below knows
+  const based = walk(g, 'pre').map(({ node: n }) => n).filter((n) => isOp(n) && n.op === 'log' && !freeSymbols(n.args[0]).has(v) && freeSymbols(n.args[1]).has(v));
+  if (based.length) {
+    const natural = (n) => op('/', [op('ln', [n.args[1]]), op('ln', [n.args[0]])]);
+    const next = integral(based.reduce((out, n) => replaceAll(out, n, natural(n)), g), w);
+    return { node: next, steps: [cas.step('integrate.change-of-base', 'Change of base', ['log'], node, next, { log: based[0], natural: natural(based[0]) })] };
+  }
   // 0. a number hidden in a denominator, 1/(2x² + 2): out of the integral (the rules see only u/c and c·u)
   const content = numberInside(x, v);
   if (content) {
@@ -512,7 +519,7 @@ function byParts(cas, node, x, v, depth) {
   };
 }
 
-const INVERSES = new Set(['ln', 'arctan', 'arcsin', 'arccos', 'arcsec', 'arccsc', 'arccot']);
+const INVERSES = new Set(['ln', 'arctan', 'arcsin', 'arccos', 'arcsec', 'arccsc', 'arccot', 'arcsinh', 'arccosh', 'arctanh']);
 /** ln x, arctan x … or a whole power of one, among a form's factors: what is differentiated by parts. */
 function inverseIn(f) {
   const n = display(f);

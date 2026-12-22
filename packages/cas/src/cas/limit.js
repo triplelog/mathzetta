@@ -21,6 +21,7 @@ import { together, coefficients, rationalCoefficients } from './poly.js';
 import { toSinCos } from './trig.js';
 import { lift } from './kernels.js';
 import { growthOf, order, contest } from './growth.js';
+import { quotientLimit } from './quotients.js';
 import { substitute } from './solve.js';
 import { approximate, signOf } from './approx.js';
 import { plainDecimal } from './rational.js';
@@ -143,6 +144,7 @@ export function findLimit(cas, f, v, a, side = 0) {
     }
   }
   const L = new Limits(cas, v, a, side, steps);
+  L.given = f;
   const plain = normal(withoutAbs(L, f));
   const start = isOp(f) && f.op === '/' ? asQuotient(plain, v) : plain;
   const opened = steps.length;
@@ -215,8 +217,8 @@ class Limits {
     this.work = 0;
   }
 
-  step(id, name, from, to, values = {}) {
-    this.steps.push(this.cas.step(id, name, ['limit'], from, to, { v: sym(this.v), a: this.point, ...values }));
+  step(id, name, from, to, values = {}, wording = id) {
+    this.steps.push(this.cas.step(id, name, ['limit'], from, to, { v: sym(this.v), a: this.point, ...values }, wording));
   }
 
   /** The limit of f (a node in normal form). */
@@ -439,8 +441,10 @@ class Limits {
       if (rational) return rational;
     }
     const before = this.steps.length;
-    const ln = this.of(N, depth + 1);
-    const ld = this.of(D, depth + 1);
+    // (a 0 with letters in it, (x − 1)/x² + (1 − x)/x², may not look it: it is simplified to tell)
+    const plain = (l) => (l.fin && freeSymbols(l.fin).size && this.isExactZero(l.fin) ? fin(exactNum('0')) : l);
+    const ln = plain(this.of(N, depth + 1));
+    const ld = plain(this.of(D, depth + 1));
     if (ln.bnd && (ld.inf || ld.pole)) {   // bounded over ∞: 0, by the squeeze theorem
       this.step('limit.squeeze', 'The squeeze theorem', f, exactNum('0'), { f, bounded: N });
       return fin(exactNum('0'));
@@ -465,9 +469,21 @@ class Limits {
     }
     // 0/0 or ∞/∞: the steps that found the two parts are not the way
     this.steps.length = before;
+    const algebra = isZero(ln) && !a.inf ? this.algebra(f, N, D) : null;
+    if (algebra) return algebra;
     const rational = this.rational(f, depth);
     if (rational) return rational;
     return this.lhopital(f, N, D, isZero(ln) ? '0/0' : '∞/∞', depth);
+  }
+
+  /** 0/0 by algebra (quotients.js), when some way fits: its lines, and the value. */
+  algebra(f, N, D) {
+    const found = quotientLimit(this.cas, f, N, D, this.v, this.a.fin, this.given ?? f);
+    if (!found) return null;
+    let from = f;
+    for (const { id, name, to, values, wording } of found.moves) { this.step(id, name, from, to, { f, ...values }, wording ?? id); from = to; }
+    if (found.known) this.step('limit.known', 'A limit worth knowing', from, found.value, found.known.values, found.known.wording);
+    return fin(found.value);
   }
 
   /** L'Hôpital's rule; where that would take many rounds, what the top and the bottom behave like. */

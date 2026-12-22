@@ -23,6 +23,8 @@ import {
 } from './form.js';
 import { coefficients, rationalCoefficients, fromCoefficients, factorOverQ, factorForm, drawFactored, together, mentions, rationalRoots, realRoots, expand } from './poly.js';
 import { rewrite } from './rules.js';
+import { factoringMoves } from './factoring.js';
+import { stepOptions } from './steps.js';
 import { approximate, signOf } from './approx.js';
 import { TooLarge, plainDecimal } from './rational.js';
 import { otherWay } from './equations.js';
@@ -31,6 +33,21 @@ import { rootOfLetters } from './multi.js';
 const eq = (l, r) => op('=', [l, r]);
 const ZERO_NODE = normal(op('+', [sym('x'), op('neg', [sym('x')])]));
 const isEquation = (n) => isOp(n) && n.op === '=';
+
+/**
+ * E = 0 factored: the moves that find the factors, a line each and worded as factor()'s are (factor.pair: "two numbers
+ * multiply to 6 …"), all of them `solve.factor`. One step in a brief solution, and when no such moves are found.
+ */
+function recordFactored(cas, record, E, f, zero, factored, options) {
+  const moves = options.steps === false || stepOptions(options.steps).detail === 'brief' ? null : factoringMoves(E, f);
+  if (!moves) return record('solve.factor', 'Factor', ['factor'], zero, factored, {});
+  let from = zero;
+  moves.forEach((m, i) => {
+    const to = i === moves.length - 1 ? factored : eq(m.to, ZERO_NODE);
+    record.raw(cas.step('solve.factor', m.name, ['factor'], from, to, m.values, m.wording));
+    from = to;
+  });
+}
 
 /**
  * @param {object} cas  { set, step(id, name, tags, from, to, values), format }
@@ -412,7 +429,7 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
   const kept = withoutZeros(cas, E, v);
   if (kept) {
     const next = eq(display(kept), ZERO_NODE);
-    record('normal', 'Work out and collect', ['tidy', 'arithmetic'], equation, next, {});
+    record('normal', 'Simplify and combine', ['tidy', 'arithmetic'], equation, next, {});
     return solveBranch(cas, next, v, options, record, found, unsolved, depth + 1);
   }
   const withV = termsOf(E).filter((t) => mentions(t, v));
@@ -455,7 +472,7 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
   if (vFactors.length >= 2 || (vFactors.length === 1 && f.factors.length > 1)) {
     const factored = eq(drawFactored(f), ZERO_NODE);
     if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move', 'minor'], equation, zero, { v });
-    if (factored.s !== zero.s) record('solve.factor', 'Factor', ['factor'], zero, factored, {});
+    if (factored.s !== zero.s) recordFactored(cas, record, E, f, zero, factored, options);
     // e^x (any power of a positive number) is never 0: divide it away, the rest must be 0
     const never = vFactors.filter((g) => neverZero(powFactor(g.base, g.exp)));
     if (never.length) {
@@ -751,7 +768,7 @@ function solvePolynomial(cas, E, cs, v, options, record, found, unsolved, depth,
         return solveBranch(cas, factored, v, options, record, found, unsolved, depth + 1);
       }
       if (f.factors.length > 1 || f.factors.some((g) => !(isN(g.exp) && g.exp.q.isOne))) {
-        record('solve.factor', 'Factor', ['factor'], zero, factored, {});
+        recordFactored(cas, record, E, f, zero, factored, options);
         const cases = f.factors.filter((g) => mentions(g.base, v)).map((g) => eq(display(g.base), ZERO_NODE));
         if (cases.length > 1) record('solve.zero-product', 'A product is zero when a factor is', ['split'], factored, cases.reduce((acc, e) => (acc ? op('|', [acc, e]) : e), null), {});
         for (const c of cases) solveBranch(cas, c, v, options, record, found, unsolved, depth + 1);
@@ -766,7 +783,7 @@ function solvePolynomial(cas, E, cs, v, options, record, found, unsolved, depth,
     const power = pow(canon(sym(v)), N(Q.of(lowest)));
     const cases = [eq(sym(v), ZERO_NODE), eq(display(rest), ZERO_NODE)];
     const factored = eq(op('*', [display(power), display(rest)]), ZERO_NODE);
-    record('solve.factor', 'Factor', ['factor'], zero, factored, {});
+    record.raw(cas.step('solve.factor', 'Common factor', ['factor'], zero, factored, { common: display(power) }, 'factor.common'));
     record('solve.zero-product', 'A product is zero when a factor is', ['split'], factored, op('|', cases), {});
     for (const c of cases) solveBranch(cas, c, v, options, record, found, unsolved, depth + 1);
     return;

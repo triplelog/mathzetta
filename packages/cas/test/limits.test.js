@@ -7,6 +7,7 @@ import { suite, test, equal, assert, deepEqual, throws } from './harness.js';
 import { parse as mz } from 'mathzetta';
 import { createCAS } from '../src/cas/index.js';
 import { toText } from '../src/cas/text.js';
+import { numberAt } from '../src/cas/kernels.js';
 import {
   RuleSet, parse, fromPostfix, findMatches, simplify, simplifyText, foldNumeric, shapeKey, parseYaml, stringifyYaml,
 } from '../src/index.js';
@@ -364,7 +365,7 @@ suite('solving: answers that repeat', () => {
   test('… and the step that looks past the first period', () => {
     const r = cas.solve('(1 - cos(x))/x = 0');
     assert(r.periodic, 'there are more');
-    assert(r.steps.some((s) => s.id === 'solve.repeats' && /every 2π from 0/.test(s.explanation)), r.steps.map((s) => s.id).join());
+    assert(r.steps.some((s) => s.id === 'solve.repeats' && /every 2π starting from 0/.test(s.explanation)), r.steps.map((s) => s.id).join());
   });
 });
 
@@ -446,4 +447,55 @@ suite('found while making the videos', () => {
     equal(cas.approximate('20% + 1').text, '1.2');
     equal(parse('20%').value, 0.2);
   });
+});
+
+// 0/0 worked by algebra before L'Hôpital's rule (src/cas/quotients.js): the moves, the answer, and every line equal to
+// the one given near the point (a letter beside the variable is a number there)
+suite('0/0 by algebra: the derivative from its definition, roots, fractions', () => {
+  const LETTERS = { x: 1.3, a: 0.7, b: 2.1 };
+  const works = (f, v, to, want, ids) => test(`lim ${v}→${to} ${f} = ${want}: ${ids.join(', ')}`, () => {
+    const r = cas.limit(f, v, to);
+    equal(r.text, want);
+    equal(r.steps.map((s) => s.id.replace('limit.', '')).join(', '), ids.join(', '));
+    const at = Number(cas.approximate(to.replace(/^a$/, String(LETTERS.a))).text) + 1e-3;
+    const letters = { ...LETTERS, [v]: at };
+    const given = numberAt(cas.node(f), letters);
+    for (const s of r.steps) {
+      assert(!/\{/.test(s.explanation), s.explanation);
+      if (/known|lhopital/.test(s.id)) continue;   // the value, or the limit of something else: not another way of writing it
+      const here = numberAt(parse(s.to), letters);
+      assert(Math.abs(here - given) < 1e-7 * Math.max(1, Math.abs(given)), `${f}: ${s.id} gives ${here}, not ${given}`);
+    }
+  });
+  works('((x + h)^2 - x^2)/h', 'h', '0', '2x', ['expand', 'cancel']);
+  works('((x + h)^3 - 2(x + h) - (x^3 - 2x))/h', 'h', '0', '3x^2 - 2', ['expand', 'cancel']);
+  works('((2 + h)^2 - 4)/h', 'h', '0', '4', ['expand', 'cancel']);
+  works('(a (x + h)^2 + b (x + h) - a x^2 - b x)/h', 'h', '0', '2a·x + b', ['expand', 'cancel']);
+  works('(1/(x + h) - 1/x)/h', 'h', '0', '-1/x^2', ['one-fraction', 'cancel']);
+  works('((x + h)/(x + h + 1) - x/(x + 1))/h', 'h', '0', '1/(x + 1)^2', ['one-fraction', 'cancel']);
+  works('((x + h - 1)/(x + h)^2 - (x - 1)/x^2)/h', 'h', '0', '-(x - 2)/x^3', ['one-fraction', 'cancel']);
+  works('(1/x - 1/2)/(x - 2)', 'x', '2', '-1/4', ['one-fraction', 'cancel']);
+  works('(sqrt(x + h) - sqrt(x))/h', 'h', '0', '1/(2sqrt(x))', ['conjugate', 'cancel']);
+  works('(sqrt(x + 1) - 1)/x', 'x', '0', '1/2', ['conjugate', 'cancel']);
+  works('(x - 4)/(sqrt(x) - 2)', 'x', '4', '4', ['conjugate', 'cancel']);
+  works('x/(sqrt(1 + x) - sqrt(1 - x))', 'x', '0', '1', ['conjugate', 'cancel']);
+  works('(sin(x + h) - sin(x))/h', 'h', '0', 'cos(x)', ['angle-sum', 'group', 'known']);
+  works('(cos(2(x + h)) - cos(2x))/h', 'h', '0', '-2sin(2x)', ['angle-sum', 'group', 'known']);
+  works('(e^(x + h) - e^x)/h', 'h', '0', 'e^x', ['power-sum', 'group', 'known']);
+  works('(2^(x + h) - 2^x)/h', 'h', '0', '2^x·ln(2)', ['power-sum', 'group', 'known']);
+  // sums keep the order they were typed in, on every line
+  test('a limit by algebra keeps √(x + h) as it was typed', () => {
+    const lines = (f) => cas.limit(f, 'h', '0').steps.map((s) => s.to);
+    const root = lines('(sqrt(x + h) - sqrt(x))/h');
+    assert(root[0].includes('x h + sqrt x sqrt +'), root[0]);
+    assert(root[1].includes('x h + sqrt x sqrt +'), root[1]);
+    assert(lines('(1/(x + h) - 1/x)/h').slice(0, 2).every((s) => s.includes('x h +') && !s.includes('h x +')), lines('(1/(x + h) - 1/x)/h').join(' | '));
+  });
+  works('(e^(-(x + h)) - e^(-x))/h', 'h', '0', '-e^(-x)', ['power-sum', 'group', 'known']);
+  works('(ln(x + h) - ln(x))/h', 'h', '0', '1/x', ['combine-logs', 'group', 'known']);
+  // a common factor there already is canceled at once, and what no algebra here undoes keeps L'Hôpital's rule
+  works('(x^2 - 4)/(x - 2)', 'x', '2', '4', ['cancel']);
+  works('(x^3 - a^3)/(x - a)', 'x', 'a', '3a^2', ['cancel']);
+  works('sin(x)/x', 'x', '0', '1', ['lhopital']);
+  works('(1 - cos(x))/x', 'x', '0', '0', ['lhopital']);
 });

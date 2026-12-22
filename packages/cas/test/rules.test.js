@@ -61,8 +61,8 @@ suite('rules/arithmetic.yaml', () => {
   test('explains its steps in words', () => {
     const out = simplify(parse('x 0 + 1 *'), set);
     deepEqual(out.steps.map((s) => s.explanation), [
-      'Adding 0 changes nothing, so this is just x.',
-      'Multiplying by 1 changes nothing, so this is just x.',
+      'Adding 0 leaves x unchanged.',
+      'Multiplying by 1 leaves x unchanged.',
     ]);
   });
 

@@ -230,6 +230,14 @@ suite('integrals: found while making the videos', () => {
   test('a sum over a quadratic with no real roots: its log and its arctangent at once', () => {
     deepEqual(ids('(x + 2)/(x^2 + 2x + 5)'), ['integrate.complete-square']);
   });
+  test('a log to another base is changed to natural logs; an inverse hyperbolic function goes by parts', () => {
+    all('log_2(x)', 'x log_3(x)', 'log_2(3x + 1)', 'log_2(x)^2', 'log_3(x)/x', 'arcsinh(x)', 'x arcsinh(x)', 'arcsinh(2x)');
+    equal(ids('log_2(x)')[0], 'integrate.change-of-base');
+    equal(cas.integrate('log_2(x)', 'x').text, '(x·ln(x) - x)/ln(2)');
+    equal(ids('arcsinh(x)')[0], 'integrate.parts');
+    // (real only beyond 1, and only inside ±1: by the derivative)
+    for (const f of ['arccosh(x)', 'arctanh(x)']) assert(cas.equivalent(cas.diff(cas.integrate(f, 'x').result, 'x').result, f), f);
+  });
   test('u = e^x: ln(e) is not written', () => {
     for (const step of cas.integrate('1/(1 + e^x)', 'x').steps) assert(!step.to.includes('e ln'), step.to);
     assert(cas.integrate('1/(1 + 2^x)', 'x').steps.some((step) => step.to.includes('2 ln')));

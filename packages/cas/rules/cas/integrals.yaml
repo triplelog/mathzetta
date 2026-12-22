@@ -29,11 +29,11 @@ rules:
     tags: [split, minor]
 
   - id: i-negate
-    name: A minus sign
+    name: Pull out a minus sign
     mode: integrate
     pattern: u neg v 2 int
     output: u v 2 int neg
-    explain: "The minus sign comes out of the integral."
+    explain: "Pull the minus sign outside the integral."
     tags: [split, minor]
 
   - id: i-constant-multiple
@@ -46,7 +46,7 @@ rules:
       - [dependsOn, u, v]
     output: c u v 2 int *
     priority: 5
-    explain: "{c} doesn't change with {v}, so it comes out of the integral."
+    explain: "{c} is constant with respect to {v}, so pull it outside the integral."
     tags: [split]
 
   - id: i-constant-divisor
@@ -58,11 +58,11 @@ rules:
       - [dependsOn, u, v]
     output: u v 2 int c /
     priority: 5
-    explain: "Dividing by {c} comes out of the integral."
+    explain: "Pull the divisor {c} outside the integral."
     tags: [split]
 
   - id: i-constant-over
-    name: A constant over something
+    name: Constant numerator
     mode: integrate
     pattern: c u / v 2 int
     require:
@@ -72,7 +72,7 @@ rules:
       c: [notOne]
     output: c 1 u / v 2 int *
     priority: 4
-    explain: "{c} comes out of the integral, leaving ∫ 1/{u}."
+    explain: "Pull {c} outside the integral, leaving ∫ 1/{u}."
     tags: [split]
 
   # ---- the table -----------------------------------------------------------
@@ -122,7 +122,7 @@ rules:
     tags: [log]
 
   - id: i-reciprocal-power
-    name: Power rule (a power below)
+    name: Power rule (negative exponent)
     mode: integrate
     pattern: 1 u n ^ / v 2 int
     require:
@@ -131,7 +131,7 @@ rules:
     when:
       n: [notOne]
     output: v 1 n - ^ 1 n - /
-    explain: "1/{v}^{n} is {v}^(-{n}): add 1 to the power and divide by it."
+    explain: "1/{v}^{n} = {v}^(-{n}): add 1 to the exponent and divide by the new exponent."
     tags: [power]
 
   - id: i-sqrt
@@ -141,7 +141,7 @@ rules:
     require:
       - [sameAs, u, v]
     output: 2 v 3 2 / ^ * 3 /
-    explain: "√{v} is {v}^(1/2): add 1 to the power and divide by 3/2."
+    explain: "√{v} = {v}^(1/2): add 1 to the exponent and divide by 3/2."
     tags: [power]
 
   - id: i-reciprocal-sqrt
@@ -151,7 +151,7 @@ rules:
     require:
       - [sameAs, u, v]
     output: 2 v sqrt *
-    explain: "1/√{v} is {v}^(-1/2): add 1 to the power and divide by 1/2."
+    explain: "1/√{v} = {v}^(-1/2): add 1 to the exponent and divide by 1/2."
     tags: [power]
 
   - id: i-root
@@ -162,7 +162,7 @@ rules:
       - [sameAs, u, v]
       - [freeOf, n, v]
     output: v 1 n / 1 + ^ 1 n / 1 + /
-    explain: "The root is a power, {v}^(1/{n}): add 1 to the power and divide by it."
+    explain: "Rewrite the root as {v}^(1/{n}), add 1 to the exponent, and divide by the new exponent."
     tags: [power]
 
   - id: i-exp
@@ -221,9 +221,9 @@ rules:
   - { id: i-cosh-squared, name: Integral of cosh², mode: integrate, pattern: u cosh 2 ^ v 2 int, require: [[sameAs, u, v]], output: 2 v * sinh 4 / v 2 / +, tags: [trig], explain: "cosh²{v} = (cosh 2{v} + 1)/2, which integrates term by term." }
   - { id: i-one-over-cosh-squared, name: Integral of 1/cosh², mode: integrate, pattern: 1 u cosh 2 ^ / v 2 int, require: [[sameAs, u, v]], output: v tanh, tags: [trig], explain: "The derivative of tanh {v} is 1/cosh²{v}." }
   # the square roots of half-angle formulas: √(1 + cos x) = |sin x|/√(1 - cos x)
-  - { id: i-root-one-plus-cos, name: Integral of √(1 + cos x), mode: integrate, pattern: u cos 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v sin * v cos 1 + sqrt /, tags: [trig], explain: "Times √(1 - cos {v}) above and below, the top is |sin {v}|: a substitution then gives 2·sin {v}/√(1 + cos {v})." }
-  - { id: i-root-one-minus-cos, name: Integral of √(1 - cos x), mode: integrate, pattern: u cos neg 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v sin * v cos neg 1 + sqrt / neg, tags: [trig], explain: "Times √(1 + cos {v}) above and below, the top is |sin {v}|: a substitution then gives -2·sin {v}/√(1 - cos {v})." }
-  - { id: i-root-one-plus-sin, name: Integral of √(1 + sin x), mode: integrate, pattern: u sin 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v cos * v sin 1 + sqrt / neg, tags: [trig], explain: "Times √(1 - sin {v}) above and below, the top is |cos {v}|: a substitution then gives -2·cos {v}/√(1 + sin {v})." }
-  - { id: i-root-one-minus-sin, name: Integral of √(1 - sin x), mode: integrate, pattern: u sin neg 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v cos * v sin neg 1 + sqrt /, tags: [trig], explain: "Times √(1 + sin {v}) above and below, the top is |cos {v}|: a substitution then gives 2·cos {v}/√(1 - sin {v})." }
-  - { id: i-abs, name: Integral of |x|, mode: integrate, pattern: u abs v 2 int, require: [[sameAs, u, v]], output: v v abs * 2 /, tags: [power], explain: "{v}²/2 to the right of 0 and -{v}²/2 to the left of it: {v}·|{v}|/2." }
-  - { id: i-power-abs, name: Integral of xⁿ·|x|, mode: integrate, pattern: u n ^ u abs * v 2 int, commutative: true, require: [[sameAs, u, v], [freeOf, n, v]], when: { n: [isPositiveInteger] }, output: v n 1 + ^ v abs * n 2 + /, tags: [power], explain: "Add 1 to the power of {v} and divide by the new power, counting |{v}| as one: {result}." }
+  - { id: i-root-one-plus-cos, name: Integral of √(1 + cos x), mode: integrate, pattern: u cos 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v sin * v cos 1 + sqrt /, tags: [trig], explain: "Multiply numerator and denominator by √(1 - cos {v}) so the numerator becomes |sin {v}|, then substitute to get 2·sin {v}/√(1 + cos {v})." }
+  - { id: i-root-one-minus-cos, name: Integral of √(1 - cos x), mode: integrate, pattern: u cos neg 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v sin * v cos neg 1 + sqrt / neg, tags: [trig], explain: "Multiply numerator and denominator by √(1 + cos {v}) so the numerator becomes |sin {v}|, then substitute to get -2·sin {v}/√(1 - cos {v})." }
+  - { id: i-root-one-plus-sin, name: Integral of √(1 + sin x), mode: integrate, pattern: u sin 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v cos * v sin 1 + sqrt / neg, tags: [trig], explain: "Multiply numerator and denominator by √(1 - sin {v}) so the numerator becomes |cos {v}|, then substitute to get -2·cos {v}/√(1 + sin {v})." }
+  - { id: i-root-one-minus-sin, name: Integral of √(1 - sin x), mode: integrate, pattern: u sin neg 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v cos * v sin neg 1 + sqrt /, tags: [trig], explain: "Multiply numerator and denominator by √(1 + sin {v}) so the numerator becomes |cos {v}|, then substitute to get 2·cos {v}/√(1 - sin {v})." }
+  - { id: i-abs, name: Integral of |x|, mode: integrate, pattern: u abs v 2 int, require: [[sameAs, u, v]], output: v v abs * 2 /, tags: [power], explain: "{v}²/2 for {v} ≥ 0 and -{v}²/2 for {v} < 0, combined as {v}·|{v}|/2." }
+  - { id: i-power-abs, name: Integral of xⁿ·|x|, mode: integrate, pattern: u n ^ u abs * v 2 int, commutative: true, require: [[sameAs, u, v], [freeOf, n, v]], when: { n: [isPositiveInteger] }, output: v n 1 + ^ v abs * n 2 + /, tags: [power], explain: "Add 1 to the exponent (counting |{v}| as one power of {v}) and divide by the new exponent: {result}." }

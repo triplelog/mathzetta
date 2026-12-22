@@ -30,24 +30,24 @@ rules:
     tags: [value]
 
   - id: ln-exp
-    name: Log undoes e to a power
+    name: ln undoes e^x
     pattern: =e u ^ ln
     output: u
     explain: "ln and e^ undo each other: ln(e^{u}) = {u}."
     tags: [inverse]
 
-  - { id: ln-one-over-exp, name: ln undoes one over e to a power, pattern: 1 =e u ^ / ln, output: u neg, tags: [inverse], explain: "1/e^{u} is e^(-{u}), and ln and e^ undo each other." }
-  - { id: ln-one-over-e, name: ln(1/e), pattern: 1 =e / ln, output: "-1", tags: [value], explain: "1/e is e^(-1), so its ln is -1." }
+  - { id: ln-one-over-exp, name: ln(1/e^u), pattern: 1 =e u ^ / ln, output: u neg, tags: [inverse], explain: "1/e^{u} = e^(-{u}), and ln undoes e^." }
+  - { id: ln-one-over-e, name: ln(1/e), pattern: 1 =e / ln, output: "-1", tags: [value], explain: "1/e = e^(-1), so ln(1/e) = -1." }
 
   - id: exp-ln
-    name: e to a power undoes the log
+    name: e^x undoes ln
     pattern: =e u ln ^
     output: u
     explain: "e^ and ln undo each other: e^(ln {u}) = {u} (for {u} > 0)."
     tags: [inverse]
 
   - id: exp-multiple-ln
-    name: A multiple of a log in a power
+    name: e^(n·ln u)
     pattern: =e n u ln * ^
     when:
       n: [isRational]
@@ -55,63 +55,63 @@ rules:
     explain: "e^({n} ln {u}) = (e^(ln {u}))^{n} = {result}."
     tags: [inverse]
 
-  - { id: exp-minus-ln, name: A log taken away in a power, pattern: =e u ln neg ^, output: 1 u /, tags: [inverse], explain: "e^(-ln {u}) = 1/e^(ln {u}) = 1/{u}." }
-  - { id: exp-part-of-ln, name: Part of a log in a power, pattern: =e u ln n / ^, when: { n: [isRational] }, output: u 1 n / ^, tags: [inverse], explain: "e^(ln {u}/{n}) = (e^(ln {u}))^(1/{n}) = {result}." }
-  - { id: exp-minus-part-of-ln, name: Part of a log taken away in a power, pattern: =e u ln neg n / ^, when: { n: [isRational] }, output: u -1 n / ^, tags: [inverse], explain: "e^(-ln {u}/{n}) = (e^(ln {u}))^(-1/{n}) = {result}." }
-  - { id: exp-fraction-of-ln, name: A fraction of a log in a power, pattern: =e m u ln * n / ^, when: { m: [isRational], n: [isRational] }, output: u m n / ^, tags: [inverse], explain: "e^({m} ln {u}/{n}) = (e^(ln {u}))^({m}/{n}) = {result}." }
+  - { id: exp-minus-ln, name: e^(-ln u), pattern: =e u ln neg ^, output: 1 u /, tags: [inverse], explain: "e^(-ln {u}) = 1/e^(ln {u}) = 1/{u}." }
+  - { id: exp-part-of-ln, name: e^(ln u / n), pattern: =e u ln n / ^, when: { n: [isRational] }, output: u 1 n / ^, tags: [inverse], explain: "e^(ln {u}/{n}) = (e^(ln {u}))^(1/{n}) = {result}." }
+  - { id: exp-minus-part-of-ln, name: e^(-ln u / n), pattern: =e u ln neg n / ^, when: { n: [isRational] }, output: u -1 n / ^, tags: [inverse], explain: "e^(-ln {u}/{n}) = (e^(ln {u}))^(-1/{n}) = {result}." }
+  - { id: exp-fraction-of-ln, name: e^(m·ln u / n), pattern: =e m u ln * n / ^, when: { m: [isRational], n: [isRational] }, output: u m n / ^, tags: [inverse], explain: "e^({m} ln {u}/{n}) = (e^(ln {u}))^({m}/{n}) = {result}." }
 
   - id: exp-sum-ln
-    name: A log in a sum in a power
+    name: e^(ln u + v)
     pattern: =e u ln v + ^
     commutative: true
     output: u =e v ^ *
-    explain: "e^(ln {u} + {v}) = e^(ln {u})·e^{v}, and e^(ln {u}) = {u}."
+    explain: "e^(ln {u} + {v}) = e^(ln {u})·e^{v} = {u}·e^{v}."
     tags: [inverse]
 
   - id: exp-sum-multiple-ln
-    name: A multiple of a log in a sum in a power
+    name: e^(n·ln u + v)
     pattern: =e n u ln * v + ^
     commutative: true
     when:
       n: [isRational]
     output: u n ^ =e v ^ *
-    explain: "e^({n} ln {u} + {v}) = e^({n} ln {u})·e^{v}, and e^({n} ln {u}) = {u}^{n}."
+    explain: "e^({n} ln {u} + {v}) = e^({n} ln {u})·e^{v} = {u}^{n}·e^{v}."
     tags: [inverse]
 
   - id: exp-difference-ln
-    name: A log taken away in a power
+    name: e^(v - ln u)
     pattern: =e v u ln - ^
     output: =e v ^ u /
-    explain: "e^({v} - ln {u}) = e^{v}/e^(ln {u}), and e^(ln {u}) = {u}."
+    explain: "e^({v} - ln {u}) = e^{v}/e^(ln {u}) = e^{v}/{u}."
     tags: [inverse]
 
   - id: exp-difference-multiple-ln
-    name: A multiple of a log taken away in a power
+    name: e^(v - n·ln u)
     pattern: =e v n u ln * - ^
     when:
       n: [isRational]
     output: =e v ^ u n ^ /
-    explain: "e^({v} - {n} ln {u}) = e^{v}/e^({n} ln {u}), and e^({n} ln {u}) = {u}^{n}."
+    explain: "e^({v} - {n} ln {u}) = e^{v}/e^({n} ln {u}) = e^{v}/{u}^{n}."
     tags: [inverse]
 
   - id: log-same-base
     name: Log of its own base
     pattern: b b log
     output: "1"
-    explain: "{b}^1 = {b}, so the log of {b} to base {b} is 1."
+    explain: "{b}^1 = {b}, so log base {b} of {b} is 1."
     tags: [value]
 
   - id: log-of-power
-    name: Log undoes a power of its base
+    name: Log undoes its base's power
     pattern: b b u ^ log
     output: u
     explain: "log base {b} and {b}^ undo each other."
     tags: [inverse]
 
-  - { id: log-of-another-power, name: The power comes out of a log, pattern: b c u ^ log, when: { b: [isPositiveRational], c: [isPositiveRational] }, output: u b c log *, tags: [log], explain: "log base {b} of {c}^{u} is {u} times the log of {c}." }
+  - { id: log-of-another-power, name: Bring the exponent out of a log, pattern: b c u ^ log, when: { b: [isPositiveRational], c: [isPositiveRational] }, output: u b c log *, tags: [log], explain: "log base {b} of {c}^{u} equals {u} times log base {b} of {c}." }
 
   - id: power-of-log
-    name: A power undoes the log to its base
+    name: Base raised to its log
     pattern: b b u log ^
     output: u
     explain: "{b}^(log base {b} of {u}) = {u}."
@@ -122,7 +122,7 @@ rules:
     name: Square root of a square
     pattern: u 2 ^ sqrt
     output: u abs
-    explain: "√({u}²) is the size of {u}, whatever its sign: |{u}|."
+    explain: "√({u}²) is the non-negative size of {u}: |{u}|."
     tags: [identity]
 
   - id: sqrt-of-even-power
@@ -173,10 +173,10 @@ rules:
     tags: [identity]
 
   - id: abs-of-abs
-    name: Absolute value twice
+    name: Nested absolute value
     pattern: u abs abs
     output: u abs
-    explain: "|{u}| is never negative, so its absolute value is itself."
+    explain: "|{u}| is never negative, so taking its absolute value again changes nothing."
     tags: [identity]
 
   - id: abs-positive
@@ -346,7 +346,7 @@ rules:
 
   # atan2(y, x): the angle of the point (x, y), in (-π, π]
   - id: atan2-right
-    name: The angle of a point to the right
+    name: Angle in the right half-plane
     pattern: y x atan2
     when:
       x: [isPositiveConstant]
@@ -354,7 +354,7 @@ rules:
     explain: "For x > 0, atan2(y, x) = arctan(y/x)."
     tags: [value]
   - id: atan2-left-up
-    name: The angle of a point to the left
+    name: Angle in quadrant II
     pattern: y x atan2
     when:
       x: [isNegativeConstant]
@@ -363,7 +363,7 @@ rules:
     explain: "For x < 0 and y > 0, atan2(y, x) = arctan(y/x) + π."
     tags: [value]
   - id: atan2-left-down
-    name: The angle of a point to the left
+    name: Angle in quadrant III
     pattern: y x atan2
     when:
       x: [isNegativeConstant]
@@ -371,9 +371,9 @@ rules:
     output: y x / arctan =pi -
     explain: "For x < 0 and y < 0, atan2(y, x) = arctan(y/x) - π."
     tags: [value]
-  - { id: atan2-negative-axis, name: The angle of a point on the negative axis, pattern: 0 x atan2, when: { x: [isNegativeConstant] }, output: =pi, tags: [value], explain: "A point on the negative x-axis is at angle π." }
-  - { id: atan2-up, name: Straight up, pattern: y 0 atan2, when: { y: [isPositiveConstant] }, output: =pi 2 /, tags: [value], explain: "A point straight up is at angle π/2." }
-  - { id: atan2-down, name: Straight down, pattern: y 0 atan2, when: { y: [isNegativeConstant] }, output: =pi 2 / neg, tags: [value], explain: "A point straight down is at angle -π/2." }
+  - { id: atan2-negative-axis, name: Angle on negative x-axis, pattern: 0 x atan2, when: { x: [isNegativeConstant] }, output: =pi, tags: [value], explain: "A point on the negative x-axis has angle π." }
+  - { id: atan2-up, name: Angle on positive y-axis, pattern: y 0 atan2, when: { y: [isPositiveConstant] }, output: =pi 2 /, tags: [value], explain: "A point on the positive y-axis has angle π/2." }
+  - { id: atan2-down, name: Angle on negative y-axis, pattern: y 0 atan2, when: { y: [isNegativeConstant] }, output: =pi 2 / neg, tags: [value], explain: "A point on the negative y-axis has angle -π/2." }
 
   # the odd inverses take the sign out; arccos(-u) = π - arccos u
   - id: arcsin-odd
@@ -511,7 +511,7 @@ rules:
   - { id: cos-arcsin, name: cos(arcsin u), pattern: u arcsin cos, output: u 2 ^ neg 1 + sqrt, tags: [inverse], explain: "In a right triangle with sin θ = {u}, cos θ = √(1 - {u}²)." }
   - { id: tan-arcsin, name: tan(arcsin u), pattern: u arcsin tan, output: u u 2 ^ neg 1 + sqrt /, tags: [inverse], explain: "tan(arcsin {u}) = {u}/√(1 - {u}²)." }
   - { id: tan-arccos, name: tan(arccos u), pattern: u arccos tan, output: u 2 ^ neg 1 + sqrt u /, tags: [inverse], explain: "tan(arccos {u}) = √(1 - {u}²)/{u}." }
-  - { id: sin-arctan, name: sin(arctan u), pattern: u arctan sin, output: u u 2 ^ 1 + sqrt /, tags: [inverse], explain: "In a right triangle with tan θ = {u}, the long side is √(1 + {u}²): sin(arctan {u}) = {u}/√(1 + {u}²)." }
+  - { id: sin-arctan, name: sin(arctan u), pattern: u arctan sin, output: u u 2 ^ 1 + sqrt /, tags: [inverse], explain: "In a right triangle with tan θ = {u}, the hypotenuse is √(1 + {u}²), so sin(arctan {u}) = {u}/√(1 + {u}²)." }
   - { id: cos-arctan, name: cos(arctan u), pattern: u arctan cos, output: 1 u 2 ^ 1 + sqrt /, tags: [inverse], explain: "cos(arctan {u}) = 1/√(1 + {u}²)." }
   - { id: sec-arctan, name: sec(arctan u), pattern: u arctan sec, output: u 2 ^ 1 + sqrt, tags: [inverse], explain: "sec(arctan {u}) = √(1 + {u}²)." }
   - { id: cos-arcsec, name: cos(arcsec u), pattern: u arcsec cos, output: 1 u /, tags: [inverse], explain: "arcsec {u} is the angle whose cosine is 1/{u}." }
