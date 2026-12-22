@@ -48,6 +48,18 @@ rules:
     explain: "Raise {b} to each side: {b}^(log base {b} of {u}) = {u}."
     tags: [inverse]
 
+  - id: iso-log-base
+    name: Undo the log
+    mode: isolate
+    pattern: u c log r =
+    when:
+      u: [hasVariable]
+      c: [freeOfVariable]
+      r: [freeOfVariable]
+    output: u r ^ c =
+    explain: "The log base {u} of {c} is {r}: {u} to the power {r} is {c}."
+    tags: [inverse]
+
   - id: iso-exp
     name: Undo e to a power
     mode: isolate
@@ -88,7 +100,7 @@ rules:
       u: [hasVariable]
       n: [isEvenWhole]
     output: u r 1 n / ^ pm =
-    explain: "Take the root of each side (the {n}th root); {u} can be positive or negative."
+    explain: "Take the root of each side that undoes the power {n}; {u} can be positive or negative."
     tags: [inverse]
 
   - id: iso-odd-power
@@ -99,7 +111,19 @@ rules:
       u: [hasVariable]
       n: [isOddWhole]
     output: u r 1 n / ^ =
-    explain: "Take the root of each side (the {n}th root)."
+    explain: "Take the root of each side that undoes the power {n}."
+    tags: [inverse]
+
+  - id: iso-even-fractional-power
+    name: Undo a power
+    mode: isolate
+    pattern: u n ^ r =
+    when:
+      u: [hasVariable]
+      n: [isEvenOverOdd]
+      r: [mayBePositive]
+    output: u r 1 n / ^ pm =
+    explain: "Undo the power {n}: raise each side to 1 over it. The top of {n} is even, so {u} can be positive or negative."
     tags: [inverse]
 
   - id: iso-fractional-power
@@ -186,6 +210,10 @@ rules:
     explain: "Take arctan of each side ({u} can also be any whole number of half turns, πk, more)."
     tags: [inverse, trig, period-pi]
 
+  - { id: iso-sec, name: Undo the secant, mode: isolate, pattern: u sec r =, when: { u: [hasVariable], r: [notZero] }, output: u cos 1 r / =, tags: [inverse, trig], explain: "sec {u} is 1/cos {u}, so cos {u} is 1/{r}." }
+  - { id: iso-csc, name: Undo the cosecant, mode: isolate, pattern: u csc r =, when: { u: [hasVariable], r: [notZero] }, output: u sin 1 r / =, tags: [inverse, trig], explain: "csc {u} is 1/sin {u}, so sin {u} is 1/{r}." }
+  - { id: iso-cot, name: Undo the cotangent, mode: isolate, pattern: u cot r =, when: { u: [hasVariable], r: [notZero] }, output: u tan 1 r / =, tags: [inverse, trig], explain: "cot {u} is 1/tan {u}, so tan {u} is 1/{r}." }
+  - { id: iso-cot-0, name: Undo the cotangent, mode: isolate, pattern: u cot 0 =, when: { u: [hasVariable] }, output: u cos 0 =, tags: [inverse, trig], explain: "cot {u} is cos {u}/sin {u}: 0 when the cosine is." }
   - { id: iso-arcsin, name: Undo arcsin, mode: isolate, pattern: u arcsin r =, when: { u: [hasVariable] }, output: u r sin =, tags: [inverse], explain: "Take sin of each side." }
   - { id: iso-arccos, name: Undo arccos, mode: isolate, pattern: u arccos r =, when: { u: [hasVariable] }, output: u r cos =, tags: [inverse], explain: "Take cos of each side." }
   - { id: iso-arctan, name: Undo arctan, mode: isolate, pattern: u arctan r =, when: { u: [hasVariable] }, output: u r tan =, tags: [inverse], explain: "Take tan of each side." }

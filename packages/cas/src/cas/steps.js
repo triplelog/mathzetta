@@ -110,17 +110,27 @@ export function selectSteps(raw, options) {
   return out;
 }
 
+const GONE = new Set(['solve.reject', 'solve.never', 'solve.no-real', 'solve.no-zeros']);
+
 /**
  * Steps worked on parts of a line, as a chain over the whole line: each step's `from` is the `to` before it.
  * A solver works one branch of "… or …" at a time, and a limit one part of its expression, so their own steps name
  * only that part; a list of them cannot be shown line under line. Here each is found in the line so far and put
- * back, and `path` says where it was. A rejected answer (solve.reject, from = to) takes its branch out of the line.
- * A step whose `from` is nowhere in the line (the same thing in another order of terms) starts again from it.
+ * back, and `path` says where it was. A rejected answer, or a branch with no solution (GONE, from = to), leaves the
+ * line. A step whose `from` is nowhere in the line (the same thing in another order of terms) starts again from it.
  * @param {object[]} raw steps with `from`/`to` as postfix
  * @param {object} start the line the first step starts from (a node)
  * @param {{ parse, replaceAt }} tools from expr.js (passed in: this file has no imports)
  */
 export function asChain(raw, start, { parse, replaceAt }) {
+  // -(x - 2)²/4 = 0, solved as x - 2 = 0: the branch it is
+  const powered = (n) => (n.token === 'neg' || (n.token === '/' && n.args[1].type === 'num') ? powered(n.args[0]) : n.token === '*' && n.args[0].type === 'num' ? powered(n.args[1]) : n.token === '^' ? n.args[0] : n);
+  const findPower = (root, text, path = []) => {
+    if (root.type !== 'op') return null;
+    if (root.token === '=' && `${powered(root.args[0]).s} ${root.args[1].s} =` === text) return path;
+    if (root.token !== '|') return null;
+    return findPower(root.args[0], text, path.concat(0)) ?? findPower(root.args[1], text, path.concat(1));
+  };
   const find = (root, text, path = []) => {
     if (root.s === text) return path;
     if (root.type !== 'op') return null;
@@ -134,16 +144,18 @@ export function asChain(raw, start, { parse, replaceAt }) {
   let line = start;
   const out = [];
   for (const step of raw) {
-    let at = find(line, step.from);
+    let at = find(line, step.from) ?? findPower(line, step.from);
     if (!at) {
       try { line = parse(step.from); } catch { out.push(step); continue; }
       at = [];
     }
     const before = line;
-    if (step.id === 'solve.reject') {
-      // the branch that failed its check goes; the last one standing stays on the line, with the reason beside it
-      const up = at.slice(0, -1);
-      if (at.length && partAt(line, up).op === '|') line = replaceAt(line, up, partAt(line, up).args[1 - at[at.length - 1]]);
+    if (GONE.has(step.id) && step.to === step.from) {
+      // the branch that failed its check, or can't be true, goes; the last one standing stays on the line, with the reason beside it
+      for (let gone = at; gone?.length && partAt(line, gone.slice(0, -1)).op === '|'; gone = find(line, step.from)) {
+        const up = gone.slice(0, -1);
+        line = replaceAt(line, up, partAt(line, up).args[1 - gone[gone.length - 1]]);
+      }
     } else if (step.to !== step.from) {
       let to;
       try { to = parse(step.to); } catch { out.push(step); continue; }

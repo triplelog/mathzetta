@@ -13,13 +13,12 @@
 
 import { matchAll } from '../match.js';
 import { applyMatch, foldNumeric } from '../apply.js';
-import { parse, op, isOp, at, replaceAt } from '../expr.js';
+import { parse, op, isOp, at, replaceAt, leaf } from '../expr.js';
 import { canon, keyOf, normal } from './form.js';
 import { isOperator, getOperator } from '../ops.js';
 import { explain } from './rules.js';
 
 const within = (path, root) => path.length >= root.length && root.every((k, i) => path[i] === k);
-const samePath = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
 const first = (iterable, test) => { for (const x of iterable) if (test(x)) return x; return null; };
 
 /**
@@ -127,7 +126,19 @@ const factorsOfLine = (n, out = []) => {
   out.push(n);
   return out;
 };
-const sumOf = (terms) => terms.reduce((acc, t) => (acc === null ? (t.sign < 0 ? op('neg', [t.node]) : t.node) : op(t.sign < 0 ? '-' : '+', [acc, t.node])), null);
+/** -1/y → 1/y, -2x → 2x: what is taken away where a term with a number below 0 in front comes after another; else null. */
+function without(n) {
+  if (n.type === 'num') return n.token.startsWith('-') ? leaf(n.token.slice(1)) : null;
+  if (!isOp(n) || (n.op !== '*' && n.op !== '/')) return null;
+  const lead = without(n.args[0]);
+  if (!lead) return null;
+  return n.op === '*' && lead.s === '1' ? n.args[1] : op(n.op, [lead, n.args[1]]);
+}
+const sumOf = (terms) => terms.reduce((acc, t) => {
+  if (acc === null) return t.sign < 0 ? op('neg', [t.node]) : t.node;
+  const less = t.sign > 0 && without(t.node);
+  return less ? op('-', [acc, less]) : op(t.sign < 0 ? '-' : '+', [acc, t.node]);
+}, null);
 const productOf = (factors) => factors.reduce((acc, f) => (acc === null ? f : op('*', [acc, f])), null);
 
 /** The same expression up to the order of terms and factors. */

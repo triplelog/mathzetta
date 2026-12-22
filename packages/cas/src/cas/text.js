@@ -71,7 +71,8 @@ function print(node) {
     case '_': return { text: `${wrap(a[0], 9)}_${a[1].prec >= 9 && !/\s/.test(a[1].text) ? a[1].text : `(${a[1].text})`}`, prec: 9 };
     case '()': case '[]': case '{}': case '(]': case '[)':
       return { text: `${BRACKETS[node.op][0]}${a.map((x) => x.text).join(', ')}${BRACKETS[node.op][1]}`, prec: 9 };
-    case '&': return { text: `${a[0].text} and ${a[1].text}`, prec: 0 };
+    // x = 1 and (y = 2 or y = 3): "and" goes first where nothing says otherwise
+    case '&': return { text: node.args.map((n, i) => (opOf(n) === '|' ? `(${a[i].text})` : a[i].text)).join(' and '), prec: 0 };
     default:
       if (p !== undefined) return { text: `${wrap(a[0], p)} ${node.op} ${wrap(a[1], p, true)}`, prec: p };
       return { text: `${node.op.replace(/^\\:?/, '')}(${a.map((x) => x.text).join(', ')})`, prec: 9 };

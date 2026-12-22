@@ -16,14 +16,14 @@
 
 import { RuleSet } from '../ruleset.js';
 import { parseYaml } from '../yaml.js';
-import { definePredicate, getPredicate } from '../predicates.js';
+import { definePredicate, defineRelation, getPredicate } from '../predicates.js';
 import { defineOperator, isOperator, VARIADIC } from '../ops.js';
 import { parse, op, sym, replaceAt, walk, isOp } from '../expr.js';
 import { matchAll, matchNode } from '../match.js';
 import { instantiate } from '../apply.js';
 import { canon, display, normal, add, mul, termsOf, factorsOf, freeSymbols, CONSTANTS, settings, complexParts } from './form.js';
 import { fromToken } from './rational.js';
-import { approximate } from './approx.js';
+import { signOf } from './approx.js';
 
 // ---- the variable being solved for / differentiated by ---------------------------------
 
@@ -63,12 +63,11 @@ function compareAngle(node, k, test) {
   return test(q.compare(fromToken(a).div(fromToken(b))));
 }
 
-/** The sign of a constant (1, -1, 0), from 30 digits; NaN for anything with unknowns or no value. */
+/** The sign of a constant (1, -1, 0); NaN for anything with unknowns or no value. */
 function constantSign(node) {
   if (!isConstantNode(node)) return NaN;
   try {
-    const { number } = approximate(node, { digits: 30 });
-    return Math.sign(number);
+    return signOf(node);
   } catch {
     return NaN;
   }
@@ -89,10 +88,12 @@ function definePredicates() {
   definePredicate('isWhole', (n) => rationalOf(n)?.isInteger ?? false, 'a whole number (any size)');
   definePredicate('isEvenWhole', (n) => { const q = rationalOf(n); return Boolean(q?.isInteger && q.n % 2n === 0n); }, 'an even whole number');
   definePredicate('isOddWhole', (n) => { const q = rationalOf(n); return Boolean(q?.isInteger && q.n % 2n !== 0n); }, 'an odd whole number');
+  definePredicate('isEvenOverOdd', (n) => { const q = rationalOf(n); return Boolean(q && !q.isInteger && q.n % 2n === 0n); }, 'a fraction with an even top: 2/3, -4/5');
   definePredicate('isPositiveRational', (n) => (rationalOf(n)?.sign ?? 0) > 0, 'an exact number above 0');
   definePredicate('isNegativeRational', (n) => (rationalOf(n)?.sign ?? 0) < 0, 'an exact number below 0');
   definePredicate('isConstant', isConstantNode, 'has no unknowns (numbers, π and e only)');
   definePredicate('notOne', (n) => { const q = rationalOf(n); return !q || !q.isOne; }, 'anything except the number 1');
+  definePredicate('notZero', (n) => { const q = rationalOf(n); return !q || !q.isZero; }, 'anything except the number 0');
   definePredicate('notMinusOne', (n) => { const q = rationalOf(n); return !q || !q.equals(fromToken('-1')); }, 'anything except the number -1');
   definePredicate('hasMinusSign', (n) => minusSign(n), 'written with a leading minus: -x, -2x, -π/6');
   // Angles that are rational multiples of π (0 counts): for reducing sin, cos, tan to the first quarter turn
@@ -100,13 +101,16 @@ function definePredicates() {
   definePredicate('piMultipleAbove', (n, k) => compareAngle(n, k, (c) => c > 0), 'a multiple of π, above k·π');
   definePredicate('piMultipleBelow', (n, k) => compareAngle(n, k, (c) => c < 0), 'a multiple of π, below k·π');
   definePredicate('piMultipleAtMost', (n, k) => compareAngle(n, k, (c) => c <= 0), 'a multiple of π, at most k·π');
+  definePredicate('standardAngle', (n, zero) => { const q = piRatio(n); return Boolean(q) && [1n, 2n, 3n, 4n, 6n].includes(q.d) && q.d !== (zero === 'sin' ? 1n : 2n); }, 'an angle with a known sine and cosine, and that one (sin or cos) not 0');
   definePredicate('isPositiveConstant', (n) => constantSign(n) > 0, 'no unknowns, and above 0 (e, π, √2, 3)');
   definePredicate('isNegativeConstant', (n) => constantSign(n) < 0, 'no unknowns, and below 0');
+  definePredicate('mayBePositive', (n) => !(constantSign(n) <= 0), 'anything but a number that is 0 or below');
   definePredicate('hasImaginaryPart', (n) => {
     if (!settings.complex) return false;
     const p = complexParts(canon(n));
     return Boolean(p) && !(p.im.k === 'num' && p.im.q.isZero);
   }, 'complex mode: has a nonzero imaginary part (unknowns count as real)');
+  defineRelation('isMultipleOf', (n, k) => { const [a, b] = [rationalOf(n), rationalOf(k)]; return Boolean(a && b && !b.isZero && a.div(b).isInteger && a.sign > 0); }, 'the first is a whole number of times the second, and positive');
   definePredicate('isSymbolNode', (n) => n.type === 'sym' && !CONSTANTS.has(n.token), 'a single unknown such as x');
 }
 
@@ -198,9 +202,15 @@ export function* candidates(root, set, { order = 'pre' } = {}) {
     const after = instantiate(m.rule.outputTemplate, m.bound);
     yield { rule: m.rule, bound: m.bound, path: m.path, before: m.node, after, next: () => normal(replaceAt(root, m.path, after)) };
   }
+  // a sum of n terms is n - 1 sums inside each other: the outermost has every pair, the ones inside it nothing more
+  const inner = new Set();
+  for (const { node } of walk(root, order)) {
+    const same = isSum(node) ? isSum : isProduct(node) ? isProduct : null;
+    if (same?.(node.args[0])) inner.add(node.args[0]);
+  }
   for (const { node, path } of walk(root, order)) {
     const sum = isSum(node);
-    if (!sum && !isProduct(node)) continue;
+    if ((!sum && !isProduct(node)) || inner.has(node)) continue;
     const parts = sum ? termsOf(canon(node)) : factorsOf(canon(node));
     if (parts.length < 3) continue;
     const join = sum ? add : mul;
@@ -264,5 +274,3 @@ export function codedStep(id, name, tags, from, to, message, values, format, pat
   });
   return { id, name, tags, from: from.s, to: to.s, path, before: from.s, after: to.s, explanation };
 }
-
-export { normal, mentions };

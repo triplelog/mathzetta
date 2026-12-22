@@ -21,20 +21,24 @@
 // picks which (see steps.js). The guide: docs/cas.md.
 
 import { parse, fromPostfix, op, sym, isOp, walk, nodeCount, replaceAt, exactNum } from '../expr.js';
-import { canon, display, normal, freeSymbols, add, neg, div, isN, keyOf, termsOf as termsOfForm, CasError, withComplex } from './form.js';
+import { canon, display, normal, freeSymbols, add, neg, div, isN, keyOf, termsOf as termsOfForm, CasError, withComplex, settings } from './form.js';
 import { readRuleDocs, buildRuleSet, rewrite, codedStep } from './rules.js';
 import { withDependent } from '../predicates.js';
 import { rewriteInPlace, alignLines, declared, workNumbers } from './inplace.js';
 import { stepOptions, selectSteps, asChain, DETAIL } from './steps.js';
 import { expand as expandForm, factorForm, drawFactored, cancel as cancelForm, together as togetherForm } from './poly.js';
+import { solveSystemOf, Many } from './systems.js';
 import { solveEquation, solveLinearSystem, solveInequality, substitute as substituteNode } from './solve.js';
 import { findLimit, readLimit, pointOf, limitNode, NoLimit } from './limit.js';
 import { trigShapes } from './trig.js';
+import { otherShapes } from './shapes.js';
 
 const INEQUALITIES = new Set(['<', '>', '≤', '≥']);
+/** The notes of factorForm a factoring step is explained by. */
+const HOW_FACTORED = new Set(['factor.kernel', 'factor.grouping', 'factor.square', 'factor.quadratic']);
 const TRIG_NAMES = new Set(['sin', 'cos', 'tan', 'sec', 'csc', 'cot']);
 const INVERSE_TRIG = new Set(['arcsin', 'arccos', 'arctan', 'arcsec', 'arccsc', 'arccot']);
-import { antiderivative, definite } from './integrate.js';
+import { antiderivative, definite, splitAbs } from './integrate.js';
 import { approximate as approximateNode, approximateParts } from './approx.js';
 import { toText } from './text.js';
 import { DEFAULT_RULES, COMPLEX_RULES } from './default-rules.js';
@@ -52,10 +56,20 @@ export const MESSAGES = {
   'solve.each-side': 'Work out each side.',
   'simplify.cancel': 'Cancel the factors the top and bottom share.',
   'simplify.expand': 'Multiplying out gives something shorter.',
+  'simplify.denest': '√(a + b√c) is a sum of two square roots when a² - b²c is a perfect square.',
+  'simplify.root-of-square': 'What is under the root is a perfect square, and √(u²) is |u|.',
+  'simplify.rationalize': 'Multiply the top and bottom by the conjugate (the same with the sign of the root changed): no root is left below.',
+  'simplify.logs': 'Put the logarithms together: ln(a) + ln(b) is ln(a·b), ln(a) - ln(b) is ln(a/b), and ln(aⁿ) is n·ln(a).',
+  'simplify.one-base': 'Write every exponential as a power of the same one, and collect.',
+  'simplify.factorial': 'Write the larger factorial down to the smaller one, n! = n·(n - 1)!, and cancel.',
   'simplify.factor': 'Factoring gives something shorter.',
   expand: 'Multiply out the brackets.',
   factor: 'Write it as a product of factors.',
   'factor.common': 'Take out the common factor {common}.',
+  'factor.grouping': 'Group the terms: every group has the factor {common}.',
+  'factor.square': 'It is a perfect square.',
+  'factor.quadratic': 'Read it as a quadratic in {v}: its discriminant is a perfect square, so it has two factors.',
+  'factor.kernel': 'Read it as a polynomial in {kernel}, and factor that.',
   'factor.polynomial': 'Factor what is left: {roots}.',
   'together': 'Write it as one fraction over a common denominator.',
   cancel: 'Cancel the factors the top and bottom share: {canceled}.',
@@ -70,14 +84,50 @@ export const MESSAGES = {
   'solve.split': 'There are two cases; solve each.',
   'solve.quadratic': 'The quadratic formula with a = {a}, b = {b}, c = {c}: {v} = (-b ± √(b² - 4ac)) / 2a, and b² - 4ac = {D}.',
   'solve.no-real': 'b² - 4ac = {D} is negative, so there are no real solutions.',
+  'solve.no-zeros': 'The left side is 0 for no real {v}: Sturm\'s theorem counts the real zeros of a polynomial, and there are none here.',
   'solve.quadratic-complex': 'The quadratic formula with a = {a}, b = {b}, c = {c}: {v} = (-b ± √(b² - 4ac)) / 2a. b² - 4ac = {D} is negative, so its square root is imaginary: √({D}) = {root}.',
   'solve.roots': '{v}^{n} = {r} has {n} solutions, spaced evenly round a circle: |{r}|^(1/{n})·(cos θ + i sin θ), with θ = (arg {r} + 2πk)/{n} for k = 0 … {last}.',
   'solve.clear-denominator': 'Multiply both sides by {den} (an answer that makes it 0 is not allowed).',
   'solve.substitute': 'Write {u} for {kernel}: this is a polynomial in {u}.',
   'solve.back': 'Put {kernel} back for {u}.',
+  'solve.substitute.grouped': 'The left side is {grouped}. Write {u} for {kernel}: this is a polynomial in {u}.',
+  'solve.substitute.plain': 'Write {u} for {kernel}: only {u} is left.',
+  'solve.same-base': 'Write both sides as powers of {base}.',
+  'solve.same-base.kernel': 'Write every exponential as a power of {base}.',
+  'solve.equal-exponents': 'Powers of {base} are equal only when their exponents are.',
+  'solve.take-logs': 'Take ln of both sides: ln(bᵘ) = u·ln b brings the exponents down.',
+  'solve.divide-exponential': 'Divide both sides by {by}, which is never 0.',
+  'solve.change-base': 'Write every logarithm to the base {base}: a log to another base is this one over the log of that base.',
+  'solve.log-power': '{base} is positive, since its logarithm is in the equation: {log} = {power}.',
+  'solve.combine-logs': 'Put the logarithms together: a sum is the logarithm of a product, a difference of a quotient, and a number in front is a power inside.',
+  'solve.same-log': 'The logarithms are equal, so what is inside them is.',
+  'solve.isolate-root': 'Get one root alone on a side.',
+  'solve.isolate-root.two': 'Put two of the roots on one side, the rest on the other.',
+  'solve.square': 'Square both sides (this can add answers, so each one is checked at the end).',
+  'solve.square.power': 'Raise both sides to the power {n}: the roots are gone.',
+  'solve.abs-equal': '|{a}| and |{b}| are equal when what is inside is, or is the other way round.',
+  'solve.abs-cases': 'What is inside the bars changes sign at {points}. On each stretch of the line between, take the bars off: a part that is negative there changes its sign.',
+  'solve.inverse-identity': 'arccos {u} = π/2 - arcsin {u}, so there is only the arcsine.',
+  'solve.sum-to-product': 'Write the two terms as a product (the sum-to-product formula).',
+  'solve.multiple-angle': 'Write the multiple angle in functions of {u}.',
+  'solve.in-sin-cos': 'Write everything with sin({u}) and cos({u}).',
+  'solve.reciprocal': 'cot({u}) is 1/tan({u}).',
+  'solve.square-identity.sec': 'sec² = 1 + tan², so there is one function of {u}.',
+  'solve.square-identity.csc': 'csc² = 1 + cot², so there is one function of {u}.',
+  'solve.half-double-angle': '2·sin({u})·cos({u}) is the sine of twice the angle.',
+  'solve.sum-of-squares': 'sin²({u}) + cos²({u}) is 1: write the number as that many of it, and collect.',
+  'solve.over-cosine': 'Divide by cos²({u}): sine over cosine is the tangent, and 1/cos² is 1 + tan².',
+  'solve.one-sine': 'With a = {a} and b = {b}: a·sin({u}) + b·cos({u}) = R·sin({u} + φ), where R = √(a² + b²) = {R} and φ = arctan(b/a) = {angle}. Divide by R.',
   'solve.reject': '{value} is not a solution: {reason}.',
   'solve.always': 'This is true for every {v}.',
+  'solve.repeats': 'The answers come back every {period} from {value}. Checking each of those in the original equation leaves {answers}.',
+  'solve.where': 'One case is true for every {v}, but the equation itself need not be. Where that can change: {points}. Test one {v} in each interval between, and each point.',
   'solve.never': 'This is never true, so there is no solution.',
+  'solve.never.wave': '{f} is never above 1 or below -1, so there is no solution here.',
+  'solve.never.outside': '{f} is never between -1 and 1, so there is no solution here.',
+  'solve.never.negative': '{f} is never negative, so there is no solution here.',
+  'solve.never.positive': '{f} is always positive, so there is no solution here.',
+  'solve.one-period': 'The answers repeat by different periods. All of them come back every {period}: these are the ones in one such stretch.',
   'solve.interval': 'In the interval from {lo} to {hi}, that is {count} answer(s): each one, and the same plus or minus a whole number of periods.',
   'solve.never-zero': '{f} is never 0, so the rest must be: divide both sides by it.',
   'solve.sin-cos': 'Divide both sides by cos({u}): sine over cosine is the tangent.',
@@ -99,10 +149,34 @@ export const MESSAGES = {
   'limit.conjugate': '{f} is ∞ − ∞ with a root: multiply top and bottom by the conjugate.',
   'limit.exp-log': '{f} is {form}: write it as e to the power (exponent · ln base), and find the limit of the exponent.',
   'limit.abs': '{inside} is {sign} {where}, so {abs} is {to}.',
-  'limit.one-sided': 'From the left {f} goes to {left}, from the right to {right}: the limit does not exist.',
+  'limit.sin-cos': '{f} is indeterminate as {v} → {a}: write it with sines and cosines, as one fraction.',
+  'limit.combine-logs': '{f} is ∞ − ∞ with logarithms: a difference of logarithms is the logarithm of a quotient.',
+  'limit.factor-out': '{f} is ∞ − ∞: take the common factor {factor} out.',
+  'limit.series': 'As {v} → {a}, {f} behaves like {lead}: the first terms of its series.',
+  'limit.series.parts': 'As {v} → {a}, the first terms of their series decide: {top} behaves like {t}, and {bottom} like {b}.',
+  'limit.dominant': 'As {v} → {a}, the terms that grow fastest decide: {f} behaves like {lead}.',
+  'limit.dominant.parts': 'As {v} → {a}, the terms that grow fastest decide: {top} behaves like {t}, and {bottom} like {b}.',
+  'limit.growth.exponential': 'As {v} → {a}, {fast} outgrows {slow}, as an exponential outgrows every power: {f} goes to {limit}.',
+  'limit.growth.logarithm': 'As {v} → {a}, {fast} outgrows {slow}, as a power outgrows every logarithm: {f} goes to {limit}.',
+  'limit.growth.factorial': 'As {v} → {a}, {fast} outgrows {slow}, as a factorial outgrows every exponential: {f} goes to {limit}.',
+  'limit.growth.rate': 'As {v} → {a}, {fast} outgrows {slow}: its exponent grows faster. So {f} goes to {limit}.',
+  'limit.growth.power': 'As {v} → {a}, {fast} outgrows {slow}: {f} goes to {limit}.',
   'solve.sign-chart': 'Where each side minus the other is 0, or has no value: {points}. It keeps one sign between them, so test one {v} in each interval, and each point.',
   'solve.unsolved': 'There is no exact method here for solving for {v}; try { approximate: true }.',
+  'solve.decimals': 'As decimals, to {digits} figures.',
   'solve.numeric': 'Found {count} solution(s) numerically.',
+  'system.solve-for': 'Solve the {row} equation for {v}.',
+  'system.substitute': 'Put {value} in for {v} in the rest.',
+  'system.put-in': 'Put this value of {v} in the rest.',
+  'system.put-in.each': 'Put each value of {v} in the rest: one case for each.',
+  'system.back': 'Put what was found back in {v} = {value}.',
+  'system.collect': 'That gives each solution of this case.',
+  'system.product': 'In the {row} equation a product is 0, so one of its factors is: one case for each.',
+  'system.shapes': 'This is a linear system in {shapes}.',
+  'system.solutions': 'These are the solutions.',
+  'system.always': 'An equation that is always true says nothing: leave it out.',
+  'system.no-case': 'With {v} = {value} the rest has no solution.',
+  'system.no-case.factor': 'This case has no solution.',
   'system.swap': 'Swap the {row} and {other} equations, so that the {row} one has {v} in it.',
   'system.scale': 'Divide the {row} equation by {by}, so that {v} stands alone in front.',
   'system.subtract': 'Subtract the {from} equation from the {row} one: {v} goes from it.',
@@ -118,6 +192,7 @@ export const MESSAGES = {
   'integrate.constant': 'The number {c} comes out of the integral.',
   'integrate.divide': 'The top has at least the degree of the bottom: divide first.',
   'integrate.partial-fractions': 'Split the fraction into simple fractions, one for each factor below.',
+  'integrate.each-fraction': 'Integrate each of the {n} fractions on its own: a power, a log or an arctangent.',
   'integrate.evaluate': 'Evaluate {F} at {b} and at {a}, and subtract.',
   'integrate.improper': 'An improper integral: at an infinite end, the limit of {F} as {v} goes there; then subtract.',
   'integrate.u-substitution': 'Let {u} = {inside}, so d{u} = {du} d{v}: the integral is in {u} alone.',
@@ -127,6 +202,28 @@ export const MESSAGES = {
   'integrate.odd-power': 'Keep one {f} and write the rest with {other} (sin² + cos² = 1): then {other} is the substitution.',
   'integrate.reduction': 'The reduction formula for {f} to the power {n}.',
   'integrate.trig-substitution': 'Let {x} = {a}·sin θ: the root becomes {a}·cos θ.',
+  'integrate.tan-substitution': 'Let {x} = {a}·tan θ: {root} becomes {r}·sec θ, since 1 + tan² = sec².',
+  'integrate.sec-substitution': 'Let {x} = {a}·sec θ: {root} becomes {r}·tan θ, since sec² - 1 = tan².',
+  'integrate.angle-back': 'Back to {v}: {theta} = {angle}, with sin {theta} = {sin} and cos {theta} = {cos}.',
+  'integrate.square-inside': 'Complete the square: {Q} = {square}. Let {u} = {inside}, so d{u} = d{v}.',
+  'integrate.term-by-term.log': 'Integrate term by term: add 1 to each power of {u} and divide by the new power; 1/{u} gives ln|{u}|.',
+  'integrate.trig-identity': 'Use {identity}.',
+  'integrate.power-reduction': 'Lower the powers with sin² {v} = (1 - cos {double})/2 and cos² {v} = (1 + cos {double})/2.',
+  'integrate.multiple-angles': 'Multiply out, and lower each square that is left the same way, until only first powers remain.',
+  'integrate.irrational-roots': '{Q} is 0 at two irrational points, with {R} in them: partial fractions there give two logs.',
+  'integrate.two-quadratics': '{Q} = ({one})({two}): partial fractions over these two give logs and arctangents.',
+  'integrate.exponential-substitution': 'Let {u} = {inside}, so d{v} = {dx} d{u}: a fraction in {u} is left.',
+  'integrate.root-substitution': 'Let {u} = {inside}, so {v} = {x} and d{v} = {dx} d{u}: no root is left.',
+  'integrate.log-substitution': 'Let {u} = {inside}, so {v} = {x} and d{v} = {x} d{u}.',
+  'integrate.conjugate': 'Multiply the top and the bottom by {by}: the bottom becomes {square}.',
+  'integrate.tangent': 'Let {t} = {inside}, so cos² {v} = {square} and d{v} = {square} d{t}: a fraction in {t} is left.',
+  'integrate.standard-form': 'A standard form: with {x} = {a}·t it is the integral for {a} = 1.',
+  'integrate.jumps': '{F} has no value at {points}, though the integrand has one: evaluate on each side, with the limits there.',
+  'integrate.split-abs': 'What is inside {bars} changes its sign at {points}: split the integral there, and drop the bars (with a minus sign where the inside is negative).',
+  'integrate.split-abs.one': 'What is inside {bars} keeps one sign between the limits: drop the bars (with a minus sign where it is negative).',
+  'integrate.turn-round': 'The lower limit is the larger: turn the limits round, with a minus sign in front.',
+  'integrate.piece': 'From {a} to {b}, an antiderivative is {F}: this piece is {value}.',
+  'integrate.half-angle': 'Let {t} = {inside}, so sin {v} = {sin}, cos {v} = {cos} and d{v} = {dx} d{t}: a fraction in {t} is left.',
   substitute: 'Put in the values.',
   'implicit.both-sides': 'Differentiate both sides with respect to {v}, with {dependent} as {functions} of {v}: by the chain rule, {example}.',
   'implicit.solve': 'Solve for {d}: its terms on one side, the rest on the other, then divide by what multiplies it.',
@@ -317,12 +414,37 @@ class CAS {
     const base = rewrite(start, this.set.view('simplify'), { format: this.format });
     raw.push(...base.steps);
     let best = base.node;
-    // other shapes, kept only when shorter: canceled, multiplied out, factored
-    const x = canon(best);
+    // other shapes, kept only when shorter: canceled, multiplied out, factored …; and again from there
+    let unnested = false;   // a preferred trig shape was taken: none that nests again replaces it
+    for (let round = 0; round < 4; round++) {
+      const before = best.s;
+      // (the ones wanted anyway first, each from where the last ended: no root in a root, or below the line)
+      for (let t; (t = otherShapes(this, best).find((shape) => shape.prefer));) {
+        raw.push(this.step(t.id, t.name, ['shorter'], best, t.node));
+        best = t.node;
+      }
+      for (const t of this.shapes(best)) {
+        if (unnested && t.id === 'simplify.trig' && !t.prefer) continue;
+        if (this.format(t.node) === this.format(best)) continue;   // the same thing on paper
+        if (nodeCount(t.node) < nodeCount(best) || t.prefer) {
+          if (t.id === 'simplify.trig' && t.prefer) unnested = true;
+          // a step for each shorter form taken (multiplied out, then factored): each starts where the last ended
+          raw.push(this.step(t.id, t.name, ['shorter'], best, t.node, {}, t.wording));
+          best = t.node;
+        }
+      }
+      if (best.s === before) break;
+    }
+    return this.result(best, raw, options, {}, start);
+  }
+
+  /** The same expression in other shapes: { node, id, name, prefer } each; `prefer`: wanted even when it is no shorter. */
+  shapes(node) {
+    const x = canon(node);
     const tries = [];
     // a plain number (1/2 - i/2, √2 + 1) is not factored or canceled
-    const plain = freeSymbols(best).size === 0;
-    const c = plain ? null : cancelForm(x);
+    const plain = freeSymbols(node).size === 0;
+    const c = plain ? null : cancelForm(x, true);
     if (c) tries.push({ node: drawFactored(c), id: 'simplify.cancel', name: 'Cancel' });
     const ex = rewrite(display(expandForm(x)), this.set.view('simplify'), { format: this.format });
     tries.push({ node: ex.node, id: 'simplify.expand', name: 'Multiply out' });
@@ -330,20 +452,9 @@ class CAS {
     // the trig identities: in sin and cos, sin² + cos² = 1, the double angles, canceled (src/cas/trig.js)
     // a trig function of an inverse one (sin(2 arcsin x)) written out is preferred, even when a little longer
     const nested = (n) => walk(n, 'pre').some(({ node: m }) => isOp(m) && TRIG_NAMES.has(m.op) && walk(m.args[0], 'pre').some(({ node: k }) => isOp(k) && INVERSE_TRIG.has(k.op)));
-    for (const shape of trigShapes(this, best)) tries.push({ node: shape.node, id: 'simplify.trig', wording: `simplify.trig.${shape.how}`, name: 'Trigonometric identities', prefer: nested(best) && !nested(shape.node) });
-    let unnested = false;   // a preferred shape was taken: none that nests again replaces it
-    for (const t of tries) {
-      if (unnested && t.id === 'simplify.trig' && !t.prefer) continue;
-      if (t.prefer) unnested = true;
-      if (nodeCount(t.node) < nodeCount(best) || t.prefer) {
-        // a step for each shorter form taken (multiplied out, then factored): each starts where the last ended
-        raw.push(this.step(t.id, t.name, ['shorter'], best, t.node, {}, t.wording));
-        best = t.node;
-      }
-    }
-    return this.result(best, raw, options, {}, start);
+    for (const shape of trigShapes(this, node)) tries.push({ node: shape.node, id: 'simplify.trig', wording: `simplify.trig.${shape.how}`, name: 'Trigonometric identities', prefer: nested(node) && !nested(shape.node) });
+    return [...tries, ...otherShapes(this, node)];
   }
-
   expand(input, options = {}) {
     const start = this.node(input);
     const out = display(expandForm(canon(start)));
@@ -352,12 +463,19 @@ class CAS {
 
   factor(input, options = {}) {
     const start = this.node(input);
-    const f = factorForm(canon(start));
+    const f = factorForm(canon(start), true);
     const out = drawFactored(f);
     const raw = [];
     const common = f.notes.find((n) => n.id === 'factor.common');
     if (out.s !== normal(start).s) {
-      raw.push(this.step(common ? 'factor.common' : 'factor', 'Factor', ['factor'], start, out, common ? { common: display(common.values.common) } : {}));
+      const how = common ?? f.notes.find((n) => HOW_FACTORED.has(n.id));
+      const { common: shared, v, power, kernels } = how?.values ?? {};
+      const values = {
+        ...(shared ? { common: display(shared) } : {}),
+        ...(v ? { v: normal(op('^', [v, exactNum(String(power))])) } : {}),
+        ...(kernels ? { kernel: sym(kernels.map((n) => this.format(n)).join(kernels.length > 2 ? ', ' : ' and ')) } : {}),
+      };
+      raw.push(this.step(common ? 'factor.common' : 'factor', 'Factor', ['factor'], start, out, values, how?.id));
     }
     return this.result(out, raw, options, {}, start);
   }
@@ -385,11 +503,29 @@ class CAS {
    */
   derivativeSteps(node, variable, level) {
     const views = { diff: this.set.view('differentiate'), simp: this.set.view('simplify') };
-    const r = rewriteInPlace(op('der', [node, sym(variable)]), views.diff, { fold: level === 'full' ? null : views, format: this.format });
+    const start = op('der', [node, sym(variable)]);
+    let r;
+    try {
+      r = rewriteInPlace(start, views.diff, { fold: level === 'full' ? null : views, format: this.format });
+    } catch (error) {
+      // a rule's answer divides by 0 as it stands: arccos(x/x), |x - x|. Worked out first, it is a number.
+      const worked = normal(node);
+      if (!(error instanceof CasError) || worked.s === node.s || !this.hasSomeValue(node)) throw error;
+      const rest = this.derivativeSteps(worked, variable, level);
+      return { node: rest.node, raw: [...this.tidyStep(start, op('der', [worked, sym(variable)])), ...rest.raw] };
+    }
     const identities = rewriteInPlace(r.node, views.simp, { format: this.format, order: 'post', maxSteps: 40 });
     const worked = normal(identities.node);
     const tidy = rewrite(worked, views.simp, { format: this.format });
     return { node: tidy.node, raw: [...r.steps, ...identities.steps, ...this.tidyStep(identities.node, worked), ...tidy.steps] };
+  }
+
+  /** Does it have a value anywhere (ln(x - x) has none): at one of a few values of its letters? */
+  hasSomeValue(node) {
+    const names = [...freeSymbols(node)];
+    return [0.7, 2.3, -1.4, 11.2].some((at) => {
+      try { approximateNode(node, { digits: 5, scope: Object.fromEntries(names.map((name, i) => [name, at + i / 7])) }); return true; } catch { return false; }
+    });
   }
 
   /** The names in a `dependent` option (a name, or a list), without the variable itself. */
@@ -554,7 +690,15 @@ class CAS {
       start = f;
     }
     const variable = this.variable(start, v);
-    const F = antiderivative(this, start, variable);
+    let F;
+    try { F = antiderivative(this, start, variable); } catch (error) {
+      if (!from || !to || !(error instanceof CasError)) throw error;
+      const line = op('int', [start, sym(variable), from, to]);
+      const split = splitAbs(this, start, variable, from, to, line);
+      if (!split) throw error;
+      const value = rewrite(split.value, this.set.view('simplify'), { format: this.format });
+      return this.result(value.node, [...split.steps, ...this.tidyStep(split.shown, split.value), ...value.steps], options, { variable }, line);
+    }
     const tidy = rewrite(F.node, this.set.view('simplify'), { format: this.format });
     const raw = [...F.steps, ...tidy.steps];
     if (from && to) {
@@ -583,8 +727,17 @@ class CAS {
     const start = this.node(input);
     const variable = this.variable(start, v);
     if (isOp(start) && INEQUALITIES.has(start.op)) return this.inequality(start, variable, options);
+    const { chain, ...answer } = this.solved(start, variable, options);
+    return chain ? { ...answer, steps: this.select(chain, options.steps, start) } : answer;
+  }
+
+  /** solve() for an equation, with every step of the working as a `chain` over the whole line, none picked out yet. */
+  solved(start, variable, options = {}) {
     const s = solveEquation(this, start, variable, options);
-    let solutions = s.solutions;
+    if (s.pieces) return this.holdsOn(start, variable, s, options);
+    // (ln 6 - 2 ln 2)/(ln 3 - ln 2) is 1: logarithms put together, where that is shorter
+    const joined = !options.approximate && s.solutions.some((n) => (n.s.match(/\b(ln|log)\b/g) ?? []).length > 1);
+    let solutions = joined ? s.solutions.map((n) => this.simplify(n, { steps: false }).result) : s.solutions;
     if (options.approximate) {
       const digits = typeof options.approximate === 'number' ? options.approximate : 15;
       solutions = solutions.map((n) => approximateParts(n, { digits }));
@@ -597,7 +750,7 @@ class CAS {
     const chain = asChain(s.steps, start, { parse, replaceAt });
     const branches = (n) => (isOp(n) && n.op === '|' ? n.args.flatMap(branches) : [n.s]);
     const last = chain[chain.length - 1];
-    if (last && result && !options.approximate) {
+    if (last && result) {
       let end = null;
       try { end = parse(last.to); } catch { /* left as it is */ }
       if (end && end.s !== result.s && branches(end).sort().join('\n') === branches(result).sort().join('\n')) last.to = result.s;
@@ -605,23 +758,41 @@ class CAS {
         // the answers are there but not worked out (x = ln 1): one more line, when the line is answers and nothing else
         const parts = (n) => (isOp(n) && n.op === '|' ? n.args.flatMap(parts) : [n]);
         const answers = parts(end);
-        if (answers.length >= eqs.length && answers.every((e) => isOp(e) && e.op === '=' && e.args[0].s === variable)) chain.push(this.step('normal', 'Work out and collect', ['tidy', 'arithmetic'], end, result));
+        if (answers.length >= eqs.length && answers.every((e) => isOp(e) && e.op === '=' && e.args[0].s === variable)) {
+          chain.push(options.approximate
+            ? this.step('solve.decimals', 'As decimals', ['tidy', 'arithmetic'], end, result, { digits: String(typeof options.approximate === 'number' ? options.approximate : 15) })
+            : joined ? this.step('simplify.logs', 'Put the logarithms together', ['tidy'], end, result)
+              : this.step('normal', 'Work out and collect', ['tidy', 'arithmetic'], end, result));
+        }
       }
     }
     const final = s.base ? line(solutions) : result;
     if (s.base && result && !options.approximate) {
       const from = chain.length ? parse(chain[chain.length - 1].to) : result;
-      if (!final || final.s !== from.s) chain.push(this.step('solve.interval', 'The answers in the interval', ['interval'], from, final ?? from, { lo: s.interval[0], hi: s.interval[1], v: sym(variable), count: String(solutions.length) }));
+      if (!s.interval) chain.push(this.step('solve.one-period', 'List them over one period', ['periodic'], from, final, { period: s.period }));
+      else if (!final || final.s !== from.s) chain.push(this.step('solve.interval', 'The answers in the interval', ['interval'], from, final ?? from, { lo: s.interval[0], hi: s.interval[1], v: sym(variable), count: String(solutions.length) }));
     }
-    s.steps = chain;
     return {
-      solutions, result: final, variable,
-      text: s.always ? `true for every ${variable}` : final ? this.format(final) : s.unsolved.length ? `no exact solution found for ${variable}` : 'no solution',
-      unsolved: s.unsolved.filter((e) => !e.always), always: s.always,
-      // a trig equation: `solutions` are those of one period; they repeat every `period` (null: not evenly, or the branches differ)
+      solutions, result: final, variable, chain,
+      text: s.always ? `true for every ${variable}${s.except.length ? ` except ${s.except.map((n) => this.format(n)).join(', ')}` : ''}` : final ? this.format(final) : s.unsolved.length ? `no exact solution found for ${variable}` : 'no solution',
+      // false: there may be solutions that are not listed (some came from a search by numbers, or a part is unsolved)
+      unsolved: s.unsolved, complete: s.complete, always: s.always, ...(s.always ? { except: s.except } : {}),
+      // a trig equation: `solutions` are those of one period; they repeat every `period` (null: not evenly, or by no period they share)
       periodic: Boolean(s.periodic), period: s.period ?? null,
       ...(s.interval ? { interval: s.interval } : {}),
-      steps: this.select(s.steps, options.steps, start),
+    };
+  }
+
+  /** An equation that is true along stretches of the line and not all of it, |x| = x: where, as for an inequality. */
+  holdsOn(start, variable, s, options) {
+    const { pieces, intervals, result, text } = this.regions(s.pieces, variable);
+    const chain = asChain(s.steps, start, { parse, replaceAt });
+    const from = chain.length ? parse(chain[chain.length - 1].to) : start;
+    const points = s.points.length ? s.points.map((n) => this.format(n)).join(', ') : 'none';
+    chain.push(this.step('solve.where', 'Where it holds', ['check'], from, result ?? from, { v: sym(variable), points: sym(points) }));
+    return {
+      solutions: [], result, variable, text, pieces, intervals, unsolved: [], complete: true, always: false, periodic: false, period: null,
+      steps: this.select(chain, options.steps, start),
     };
   }
 
@@ -631,10 +802,15 @@ class CAS {
    */
   inequality(start, variable, options) {
     const s = solveInequality(this, start, variable, options);
-    const base = { solutions: [], variable, unsolved: [], always: false, steps: this.select(s.steps, options.steps, start) };
+    const base = { solutions: [], variable, unsolved: [], complete: Boolean(s.pieces), always: false, steps: this.select(s.steps, options.steps, start) };
     if (!s.pieces) return { ...base, pieces: null, intervals: '', result: null, unsolved: [start], text: `no exact solution found for ${variable}` };
+    return { ...base, ...this.regions(s.pieces, variable) };
+  }
+
+  /** Pieces of the line as conditions on v (`result`, `text`) and as intervals. */
+  regions(pieces, variable) {
     const x = sym(variable);
-    const always = s.pieces.length === 1 && !s.pieces[0].lo && !s.pieces[0].hi;
+    const always = pieces.length === 1 && !pieces[0].lo && !pieces[0].hi;
     const condition = ({ lo, hi, loClosed, hiClosed }) => {
       if (lo && hi && lo.s === hi.s) return op('=', [x, lo]);
       if (!lo && !hi) return null;
@@ -645,10 +821,10 @@ class CAS {
     const interval = ({ lo, hi, loClosed, hiClosed }) => (lo && hi && lo.s === hi.s
       ? `{${this.format(lo)}}`
       : `${loClosed ? '[' : '('}${lo ? this.format(lo) : '-∞'}, ${hi ? this.format(hi) : '∞'}${hiClosed ? ']' : ')'}`);
-    const result = s.pieces.map(condition).filter(Boolean).reduce((acc, c) => (acc ? op('|', [acc, c]) : c), null);
-    const intervals = s.pieces.length ? s.pieces.map(interval).join(' ∪ ') : '∅';
+    const result = pieces.map(condition).filter(Boolean).reduce((acc, c) => (acc ? op('|', [acc, c]) : c), null);
+    const intervals = pieces.length ? pieces.map(interval).join(' ∪ ') : '∅';
     const text = always ? `true for every ${variable}` : result ? this.format(result) : 'no solution';
-    return { ...base, pieces: s.pieces, intervals, result, always, text };
+    return { pieces, intervals, result, always, text };
   }
 
   /**
@@ -698,10 +874,31 @@ class CAS {
   solveSystem(equations, vars, options = {}) {
     const nodes = equations.map((e) => this.node(e));
     const unknowns = vars ?? [...new Set(nodes.flatMap((n) => [...freeSymbols(n)]))].sort();
-    const s = solveLinearSystem(this, nodes, unknowns);
-    const solution = s.solution ? Object.fromEntries([...s.solution].map(([k, n]) => [k, n])) : null;
-    const text = s.status === 'one' ? unknowns.map((k) => `${k} = ${this.format(solution[k])}`).join(', ') : s.status === 'none' ? 'no solution' : 'infinitely many solutions';
-    return { solution, status: s.status, text, steps: this.select(s.steps, options.steps) };
+    let s;
+    try {
+      const linear = solveLinearSystem(this, nodes, unknowns);
+      s = { ...linear, solutions: linear.solution ? [linear.solution] : [] };
+    } catch (error) {
+      if (!(error instanceof CasError) || settings.complex) throw error;
+      s = this.otherSystem(nodes, unknowns);
+    }
+    const solutions = s.solutions.map((one) => Object.fromEntries(one));
+    const written = solutions.map((one) => unknowns.map((k) => `${k} = ${this.format(one[k])}`).join(', '));
+    const text = written.length ? written.join(' or ') : s.status === 'none' ? 'no solution' : 'infinitely many solutions';
+    return { solution: s.status === 'one' ? solutions[0] : null, solutions, status: s.status, text, steps: this.select(s.steps, options.steps) };
+  }
+
+  /** A system that is not linear (systems.js), or has letters beside its unknowns: { solutions: Map[], status, steps }. */
+  otherSystem(nodes, unknowns) {
+    try {
+      const { solutions, steps, line } = solveSystemOf(this, nodes, unknowns);
+      const last = steps.at(-1);
+      if (last && line && last.to !== line.s) steps.push(this.step('system.solutions', 'The solutions', ['tidy'], parse(last.to), line));
+      return { solutions, steps, status: solutions.length > 1 ? 'several' : solutions.length ? 'one' : 'none' };
+    } catch (error) {
+      if (error instanceof Many) return { solutions: [], steps: [], status: 'many' };
+      throw error;
+    }
   }
 
   /** Put values in ({ x: 2 } or { x: 'y 1 +' }) and simplify. */
@@ -731,25 +928,25 @@ class CAS {
     return { result: r.node, text: r.text, number: r.number, re: r.re, im: r.im, exact: r.exact };
   }
 
-  /** Are a and b the same? { equal, how: 'exact' | 'numeric' }. */
+  /**
+   * Are a and b the same? { equal, how }: 'exact' when their difference works out to 0; 'numeric' when that was decided
+   * by numbers: the difference is 0 (to 500 digits), or not, at a dozen values of the unknowns.
+   */
   equivalent(a, b) {
-    const A = this.node(a);
-    const B = this.node(b);
-    const difference = this.defined(op('-', [A, B]));
+    const difference = this.defined(op('-', [this.node(a), this.node(b)]));
     const s = this.simplify(difference, { steps: false }).result;
     if (s.type === 'num' && s.token === '0') return { equal: true, how: 'exact' };
     const vars = [...freeSymbols(difference)];
-    if (!vars.length) {
-      try { return { equal: Math.abs(approximateNode(difference, { digits: 30 }).number) < 1e-25, how: 'numeric' }; } catch { return { equal: false, how: 'numeric' }; }
-    }
-    const points = [0.31, 1.7, 2.9, -0.83, 0.57];
+    // (some either side of 0 and of each number in it, so that |x + 9| is not taken for x + 9)
+    const points = [0.31, 1.7, 2.9, -0.83, 0.57, -3.4, 14.2, -21.6];
+    for (const { node: n } of walk(difference, 'pre')) if (n.type === 'num' && points.length < 14) points.push(Math.abs(n.value) + 0.7, -Math.abs(n.value) - 0.7);
     let tested = 0;
-    for (let i = 0; i < points.length; i++) {
+    for (let i = 0; i < (vars.length ? points.length : 1); i++) {
       const scope = Object.fromEntries(vars.map((v, j) => [v, String(points[(i + j) % points.length] + j / 7)]));
-      let d;
-      try { d = approximateNode(difference, { digits: 30, scope }).number; } catch { continue; }
+      let zero;
+      try { zero = approximateNode(difference, { digits: 1, scope }).text === '0'; } catch { continue; }
       tested++;
-      if (Math.abs(d) > 1e-20) return { equal: false, how: 'numeric' };
+      if (!zero) return { equal: false, how: 'numeric' };
     }
     return { equal: tested > 0, how: 'numeric' };
   }

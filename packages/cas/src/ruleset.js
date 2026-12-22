@@ -12,6 +12,8 @@ export class RuleSet {
     /** Deepest pattern present; key generation never goes beyond it. */
     this.maxDepth = 0;
     this.name = '';
+    /** The set behind `shapes`, made when it is first asked for. */
+    this.known = null;
     /** Cached single-mode sub-rulesets, dropped whenever the rules change. */
     this.views = new Map();
     for (const r of rules) this.add(r);
@@ -51,7 +53,14 @@ export class RuleSet {
     return found.sort((a, b) => (a === DEFAULT_MODE ? -1 : b === DEFAULT_MODE ? 1 : a.localeCompare(b)));
   }
 
+  /** The keys of every enabled pattern and its parts: the collapsings worth making (usefulKeysAt). */
+  get shapes() {
+    this.known ??= new Set(this.rules.filter((r) => r.enabled).flatMap((r) => r.bindings.flatMap((b) => [...b.parts])));
+    return this.known;
+  }
+
   link(rule) {
+    this.known = null;
     for (const binding of rule.bindings) {
       let list = this.index.get(binding.key);
       if (!list) this.index.set(binding.key, (list = []));
@@ -79,6 +88,7 @@ export class RuleSet {
 
   reindex() {
     this.index = new Map();
+    this.known = null;
     this.maxDepth = 0;
     this.views.clear();
     for (const rule of this.rules) {

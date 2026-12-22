@@ -12,11 +12,18 @@ export class CasError extends Error {
   }
 }
 
+/** A number too large to work out: not that it has no value. */
+export class TooLarge extends CasError {}
+
 /** Largest exact number kept, in bits (~30,000 digits): beyond it the CAS says so instead of hanging. */
 export const MAX_BITS = 100000;
 
-const babs = (n) => (n < 0n ? -n : n);
-export const bitLength = (n) => (n === 0n ? 0 : babs(n).toString(2).length);
+export const babs = (n) => (n < 0n ? -n : n);
+export const bitLength = (n) => {
+  if (n === 0n) return 0;
+  const hex = babs(n).toString(16);
+  return hex.length * 4 + 28 - Math.clz32(parseInt(hex[0], 16));
+};
 
 export function gcd(a, b) {
   a = babs(a);
@@ -32,7 +39,7 @@ export class Q {
     const g = gcd(n, d) || 1n;
     this.n = n / g;
     this.d = d / g;
-    if (bitLength(this.n) > MAX_BITS || bitLength(this.d) > MAX_BITS) throw new CasError('a number too large to keep exactly');
+    if (bitLength(this.n) > MAX_BITS || bitLength(this.d) > MAX_BITS) throw new TooLarge('a number too large to keep exactly');
   }
   static of(k) { return new Q(BigInt(k)); }
   add(o) { return new Q(this.n * o.d + o.n * this.d, this.d * o.d); }
@@ -53,7 +60,7 @@ export class Q {
       if (this.d === 1n) return k === 0n ? Q.ONE : this.n === -1n && k % 2n === 0n ? Q.ONE : this;
     }
     if (BigInt(Math.max(bitLength(this.n), bitLength(this.d))) * k > BigInt(MAX_BITS)) {
-      throw new CasError('a power too large to work out exactly');
+      throw new TooLarge('a power too large to work out exactly');
     }
     return new Q(this.n ** k, this.d ** k);
   }
@@ -99,11 +106,10 @@ export function fromToken(token) {
   return sign ? q.neg() : q;
 }
 
-/** The exact rational nearest… not needed: a finite double is a fraction with a power-of-two denominator. */
-export function fromNumber(x) {
-  if (!Number.isFinite(x)) throw new CasError(`not a finite number: ${x}`);
-  if (Number.isInteger(x) && Number.isSafeInteger(x)) return Q.of(x);
-  return fromToken(String(x));
+/** A double as a decimal with no exponent (the number reader takes none): 5e-8 → '0.00000005000000000000000', 1e43 → its digits. */
+export function plainDecimal(t) {
+  if (Math.abs(t) >= 1e21) return BigInt(Math.round(t)).toString();
+  return t.toFixed(Math.min(100, Math.max(0, 17 - Math.floor(Math.log10(Math.abs(t) || 1)))));
 }
 
 /** The whole k-th root of a non-negative BigInt, if it is one; else null. */

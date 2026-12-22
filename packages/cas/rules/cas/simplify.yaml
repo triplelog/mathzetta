@@ -36,6 +36,9 @@ rules:
     explain: "ln and e^ undo each other: ln(e^{u}) = {u}."
     tags: [inverse]
 
+  - { id: ln-one-over-exp, name: ln undoes one over e to a power, pattern: 1 =e u ^ / ln, output: u neg, tags: [inverse], explain: "1/e^{u} is e^(-{u}), and ln and e^ undo each other." }
+  - { id: ln-one-over-e, name: ln(1/e), pattern: 1 =e / ln, output: "-1", tags: [value], explain: "1/e is e^(-1), so its ln is -1." }
+
   - id: exp-ln
     name: e to a power undoes the log
     pattern: =e u ln ^
@@ -52,6 +55,45 @@ rules:
     explain: "e^({n} ln {u}) = (e^(ln {u}))^{n} = {result}."
     tags: [inverse]
 
+  - { id: exp-minus-ln, name: A log taken away in a power, pattern: =e u ln neg ^, output: 1 u /, tags: [inverse], explain: "e^(-ln {u}) = 1/e^(ln {u}) = 1/{u}." }
+  - { id: exp-part-of-ln, name: Part of a log in a power, pattern: =e u ln n / ^, when: { n: [isRational] }, output: u 1 n / ^, tags: [inverse], explain: "e^(ln {u}/{n}) = (e^(ln {u}))^(1/{n}) = {result}." }
+  - { id: exp-minus-part-of-ln, name: Part of a log taken away in a power, pattern: =e u ln neg n / ^, when: { n: [isRational] }, output: u -1 n / ^, tags: [inverse], explain: "e^(-ln {u}/{n}) = (e^(ln {u}))^(-1/{n}) = {result}." }
+  - { id: exp-fraction-of-ln, name: A fraction of a log in a power, pattern: =e m u ln * n / ^, when: { m: [isRational], n: [isRational] }, output: u m n / ^, tags: [inverse], explain: "e^({m} ln {u}/{n}) = (e^(ln {u}))^({m}/{n}) = {result}." }
+
+  - id: exp-sum-ln
+    name: A log in a sum in a power
+    pattern: =e u ln v + ^
+    commutative: true
+    output: u =e v ^ *
+    explain: "e^(ln {u} + {v}) = e^(ln {u})·e^{v}, and e^(ln {u}) = {u}."
+    tags: [inverse]
+
+  - id: exp-sum-multiple-ln
+    name: A multiple of a log in a sum in a power
+    pattern: =e n u ln * v + ^
+    commutative: true
+    when:
+      n: [isRational]
+    output: u n ^ =e v ^ *
+    explain: "e^({n} ln {u} + {v}) = e^({n} ln {u})·e^{v}, and e^({n} ln {u}) = {u}^{n}."
+    tags: [inverse]
+
+  - id: exp-difference-ln
+    name: A log taken away in a power
+    pattern: =e v u ln - ^
+    output: =e v ^ u /
+    explain: "e^({v} - ln {u}) = e^{v}/e^(ln {u}), and e^(ln {u}) = {u}."
+    tags: [inverse]
+
+  - id: exp-difference-multiple-ln
+    name: A multiple of a log taken away in a power
+    pattern: =e v n u ln * - ^
+    when:
+      n: [isRational]
+    output: =e v ^ u n ^ /
+    explain: "e^({v} - {n} ln {u}) = e^{v}/e^({n} ln {u}), and e^({n} ln {u}) = {u}^{n}."
+    tags: [inverse]
+
   - id: log-same-base
     name: Log of its own base
     pattern: b b log
@@ -66,6 +108,8 @@ rules:
     explain: "log base {b} and {b}^ undo each other."
     tags: [inverse]
 
+  - { id: log-of-another-power, name: The power comes out of a log, pattern: b c u ^ log, when: { b: [isPositiveRational], c: [isPositiveRational] }, output: u b c log *, tags: [log], explain: "log base {b} of {c}^{u} is {u} times the log of {c}." }
+
   - id: power-of-log
     name: A power undoes the log to its base
     pattern: b b u log ^
@@ -79,6 +123,46 @@ rules:
     pattern: u 2 ^ sqrt
     output: u abs
     explain: "√({u}²) is the size of {u}, whatever its sign: |{u}|."
+    tags: [identity]
+
+  - id: sqrt-of-even-power
+    name: Square root of an even power
+    pattern: u n ^ sqrt
+    when:
+      n: [isEvenWhole, [greaterThan, 2]]
+    output: u abs n 2 / ^
+    explain: "√({u}^{n}) is |{u}| to half that power."
+    tags: [identity]
+
+  - id: abs-to-even-power
+    name: Absolute value to an even power
+    pattern: u abs n ^
+    when:
+      n: [isEvenWhole, [greaterThan, 2]]
+    output: u n ^
+    explain: "An even power removes the sign anyway: |{u}|^{n} = {u}^{n}."
+    tags: [identity]
+
+  - id: odd-root-of-power
+    name: Root of a power
+    pattern: k u n ^ root
+    when:
+      k: [isOddWhole]
+    require:
+      - [isMultipleOf, n, k]
+    output: u n k / ^
+    explain: "The power {n} is a multiple of {k}, so the root comes out whole: {result}."
+    tags: [identity]
+
+  - id: even-root-of-power
+    name: Root of a power
+    pattern: k u n ^ root
+    when:
+      k: [isEvenWhole]
+    require:
+      - [isMultipleOf, n, k]
+    output: u abs n k / ^
+    explain: "The power {n} is a multiple of {k}, and an even root is never negative: {result}."
     tags: [identity]
 
   - id: abs-squared
@@ -237,11 +321,18 @@ rules:
   - { id: tan-pi-6, name: Tangent of π/6, pattern: =pi 6 / tan, output: 3 sqrt 3 /, tags: [value], explain: "tan(π/6) = √3/3." }
   - { id: tan-pi-4, name: Tangent of π/4, pattern: =pi 4 / tan, output: "1", tags: [value], explain: "tan(π/4) = 1." }
   - { id: tan-pi-3, name: Tangent of π/3, pattern: =pi 3 / tan, output: 3 sqrt, tags: [value], explain: "tan(π/3) = √3." }
+  - { id: sec-standard, name: Secant of a standard angle, pattern: u sec, when: { u: [[standardAngle, cos]] }, output: 1 u cos /, tags: [value], explain: "sec {u} = 1/cos {u}." }
+  - { id: csc-standard, name: Cosecant of a standard angle, pattern: u csc, when: { u: [[standardAngle, sin]] }, output: 1 u sin /, tags: [value], explain: "csc {u} = 1/sin {u}." }
+  - { id: cot-standard, name: Cotangent of a standard angle, pattern: u cot, when: { u: [[standardAngle, sin]] }, output: =pi 2 / u - tan, tags: [value], explain: "cot {u} = tan(π/2 - {u})." }
   - { id: arcsin-0, name: Arcsine of 0, pattern: 0 arcsin, output: "0", tags: [value], explain: "sin 0 = 0, so arcsin 0 = 0." }
   - { id: arcsin-half, name: Arcsine of 1/2, pattern: 1 2 / arcsin, output: =pi 6 /, tags: [value], explain: "sin(π/6) = 1/2, so arcsin(1/2) = π/6." }
   - { id: arcsin-1, name: Arcsine of 1, pattern: 1 arcsin, output: =pi 2 /, tags: [value], explain: "sin(π/2) = 1, so arcsin 1 = π/2." }
   - { id: arccos-0, name: Arccosine of 0, pattern: 0 arccos, output: =pi 2 /, tags: [value], explain: "cos(π/2) = 0, so arccos 0 = π/2." }
   - { id: arccos-half, name: Arccosine of 1/2, pattern: 1 2 / arccos, output: =pi 3 /, tags: [value], explain: "cos(π/3) = 1/2, so arccos(1/2) = π/3." }
+  - { id: arcsin-sqrt2-over-2, name: Arcsine of √2/2, pattern: 2 sqrt 2 / arcsin, output: =pi 4 /, tags: [value], explain: "sin(π/4) = √2/2, so arcsin(√2/2) = π/4." }
+  - { id: arcsin-sqrt3-over-2, name: Arcsine of √3/2, pattern: 3 sqrt 2 / arcsin, output: =pi 3 /, tags: [value], explain: "sin(π/3) = √3/2, so arcsin(√3/2) = π/3." }
+  - { id: arccos-sqrt2-over-2, name: Arccosine of √2/2, pattern: 2 sqrt 2 / arccos, output: =pi 4 /, tags: [value], explain: "cos(π/4) = √2/2, so arccos(√2/2) = π/4." }
+  - { id: arccos-sqrt3-over-2, name: Arccosine of √3/2, pattern: 3 sqrt 2 / arccos, output: =pi 6 /, tags: [value], explain: "cos(π/6) = √3/2, so arccos(√3/2) = π/6." }
   - { id: arccos-1, name: Arccosine of 1, pattern: 1 arccos, output: "0", tags: [value], explain: "cos 0 = 1, so arccos 1 = 0." }
   - { id: arccos-minus-1, name: Arccosine of -1, pattern: -1 arccos, output: =pi, tags: [value], explain: "cos π = -1, so arccos(-1) = π." }
   - { id: arctan-0, name: Arctangent of 0, pattern: 0 arctan, output: "0", tags: [value], explain: "tan 0 = 0, so arctan 0 = 0." }

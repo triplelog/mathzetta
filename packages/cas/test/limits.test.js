@@ -1,5 +1,6 @@
-// What an outside review (2026-11) found, kept fixed: inputs that ran away, structure keys that
-// collided, folds that weren't exact, and CAS answers that were wrong or unexplained.
+// What two reviews (2026-11, 2026-12) found, kept fixed: inputs that ran away, structure keys that
+// collided, folds that weren't exact, and CAS answers that were wrong or unexplained. The second one's
+// are from random problems checked against numbers (and mpmath): the suites from "powers" on.
 
 import { readFileSync } from 'node:fs';
 import { suite, test, equal, assert, deepEqual, throws } from './harness.js';
@@ -128,6 +129,284 @@ suite('cas: answers and explanations', () => {
     equal(cas.solve('arccosh(x) = 2', 'x', { steps: false }).text, 'x = cosh(2)');
     equal(cas.solve('arctanh(x) = 1/2', 'x', { steps: false }).text, 'x = tanh(1/2)');
     equal(cas.solve('cosh(x) = 1/2', 'x', { steps: false }).text, 'no solution');
+  });
+});
+
+const solved = (input, options) => cas.solve(input, 'x', { steps: false, ...options });
+/** One test a row: input, the answer's text (and, for solve, its period: null when the answers don't all repeat). */
+const answers = (name, fn, rows) => test(name, () => {
+  for (const [input, expected, ...rest] of rows) equal(fn(input, ...rest), expected, input);
+});
+const refusals = (name, fn, rows) => test(name, () => {
+  for (const [input, why, ...rest] of rows) throws(() => fn(input, ...rest), why, input);
+});
+
+suite('powers: a decimal exponent, a power of a sum', () => {
+  answers('a fractional power past 1 is worked out once, not forever', (x) => cas.simplify(x, { steps: false }).text, [
+    ['2^(1.0001)', '2root(10000, 2)'],
+    ['1.05^(1.2345)', '21·21^(469/2000)/20^(2469/2000)'],
+    ['10^(3.14159)', '1000·10^(14159/100000)'],
+    ['(-4)^(3/2)', '(-4)^(3/2)'],
+    ['2^(1.0001) * 2^(0.9999)', '4'],
+  ]);
+  test('… wherever one comes up', () => {
+    equal(cas.substitute('2^x', { x: '1.2345' }, { steps: false }).text, '2·2^(469/2000)');
+    equal(solved('(x+1)^(2/3) = -1').text, 'no solution');
+    equal(solved('(-3x+3)^(2/3) >= -1').text, 'true for every x');
+    equal(cas.integrate('x^1.23456', 'x', { from: 0, to: 2, steps: false }).text, '12500·2^(733/3125)/6983');
+    equal(complex.simplify('(-4)^(3/2)', { steps: false }).text, '-8i');
+    equal(complex.simplify('(-1)^(1.2345)', { steps: false }).text, '(-1)^(2469/2000)');
+  });
+  answers('a bracket shared by every term comes out when the first one is negative', (x) => cas.factor(x, { steps: false }).text, [
+    ['(x+1)^2 - (x+1)y', '(x + 1)·(x - y + 1)'],
+    ['(a+b)^2 - c(a+b)', '(a + b)·(a + b - c)'],
+    ['(x+1)y - (x+1)^3', '-(x + 1)·((x + 1)^2 - y)'],
+    ['(x+1)sin(x) - (x+1)^2', '-(x + 1)·(x - sin(x) + 1)'],
+  ]);
+  test('… and simplify, which tries it, comes back', () => {
+    equal(cas.simplify('(x+5)/sin(x) - (x+5)^3', { steps: false }).text, '-(x + 5)^3 + (x + 5)/sin(x)');
+  });
+});
+
+suite('approximate: every digit shown is right, and exact is proven', () => {
+  answers('large and small powers of e keep their digits', (x) => cas.approximate(x).text, [
+    ['1/e^(-100)', '2.68811714181614e43'],
+    ['ln(e^(-100))', '-100'],
+    ['log_2(e^(-90))', '-129.842553680007'],
+    ['e^(-80) e^(80)', '1'],
+    ['sqrt(10^(-50))', '1e-25'],
+    ['sin(10^30)', '-0.0901169019121381'],
+    ['sin(10^300)', '-0.985750425160377'],
+    ['ln(1 + 10^(-60))', '1e-60'],
+    ['(1 + 1/10^30)^(10^30)', '2.71828182845905'],
+    ['(1 - 10^(-30))^(10^20)', '0.9999999999'],
+    ['pi^(-1000000000)', '0'],
+  ]);
+  answers('a value that is a whole number, or 0, is not taken for the one beside it', (x) => cas.approximate(x).text, [
+    ['floor(sqrt(2)^2)', '2'],
+    ['2^floor(sqrt(2)^2)', '4'],
+    ['floor(log_10(1000))', '3'],
+    ['sin(pi) * 10^50', '0'],
+    ['sqrt(sin(pi))', '0'],
+    ['arcsin(sin(pi/2))', '1.5707963267949'],
+    ['arccosh(sqrt(2)^2/2)', '0'],
+  ]);
+  refusals('no value is no value', (x) => cas.approximate(x), [
+    ['tan(pi/2)', 'division by zero'],
+    ['1/(sqrt(2) sqrt(3) - sqrt(6))', 'division by zero'],
+    ['ln(abs(cos(pi/2)))', 'not positive'],
+    ['0^0', '0^0 is undefined'],
+  ]);
+  test('exact: only when nothing was rounded, and nothing taken for 0', () => {
+    for (const x of ['1/8', 'floor(pi)', 'round(pi, 2)', '1/10^50']) equal(cas.approximate(x).exact, true, x);
+    for (const x of ['1/3', 'sqrt(10^(-50))', 'floor(sqrt(2)^2)', 'sin(pi)', 'tan(pi/4) - 1', 'e^(-10^20)', 'e^(pi sqrt(163))']) {
+      equal(cas.approximate(x).exact, false, x);
+    }
+  });
+  test('the digits asked for, and no others, of a number close to a whole one', () => {
+    equal(cas.approximate('e^(pi sqrt(163))', { digits: 40 }).text, '262537412640768743.9999999999992500725972');
+  });
+  answers('a number is 0 only when it is', (x, y) => cas.equivalent(x, y).equal, [
+    ['10^(-26)', false, '0'],
+    ['e^(-1000)', false, '0'],
+    ['x', false, 'x + 10^(-21)'],
+    ['|x + 1|', false, 'x + 1'],
+    ['|x - 1000|', false, 'x - 1000'],
+    ['ln(6)', true, 'ln(2) + ln(3)'],
+    ['sqrt(3 + 2sqrt(2))', true, '1 + sqrt(2)'],
+    ['sin(3x)', true, '3sin(x) - 4sin(x)^3'],
+  ]);
+  test('a base close to 1 is not 1 in a limit', () => {
+    equal(cas.limit('(1 + 10^(-13))^x', 'x', '\\infty', { steps: false }).text, '∞');
+  });
+});
+
+suite('integrals: every pole between the limits, and at them', () => {
+  const between = (x, from, to) => cas.integrate(x, 'x', { from, to, steps: false }).text;
+  refusals('a pole past the first period is found', between, [
+    ['sec(x)^2', 'no value at x = 3π/2, between the limits', 'pi', '2pi'],
+    ['tan(x)', 'no value at x = 3π/2, between the limits', 4, 5],
+    ['tan(x)', 'no value at x = 3π/2, between the limits', 2, 5],
+    ['csc(x)', 'no value at x = 2π, between the limits', 4, 7],
+    ['cot(x)', 'no value at x = 2π, between the limits', 4, 7],
+    ['sec(2x)^2', 'no value at x = 3π/4, between the limits', 1, 3],
+    ['csc(x - 5)', 'between the limits', -1, 2],
+    ['2x tan(x^2)', 'no value near x = 2.17', 2, 3],
+    ['tan(10x)', 'no value at x = π/20, between the limits', 0, 100],
+    ['sec(x)^2', 'no value at x = π/2, between the limits', 0, '\\infty'],
+  ]);
+  refusals('a pole at a limit: the integral diverges', between, [
+    ['tan(x)', 'diverges: as x → π/2, -ln(|cos(x)|) goes to ∞', 0, 'pi/2'],
+    ['sec(x)', 'diverges', 0, 'pi/2'],
+    ['sec(x)^2', 'diverges: as x → π/2, tan(x) goes to ∞', 0, 'pi/2'],
+    ['ln(x)/x', 'diverges', 0, 1],
+    ['1/(x^2 - 1)', 'diverges', 1, 3],
+  ]);
+  answers('… or converges', between, [
+    ['ln(x)', '-1', 0, 1],
+    ['x ln(x)', '-1/4', 0, 1],
+    ['1/sqrt(1 - x^2)', 'π', -1, 1],
+    ['1/x^(2/3)', '6', 0, 8],
+    ['cot(x)', '-ln(sqrt(2)/2)', 'pi/4', 'pi/2'],
+    ['sin(x)^3 cos(x)^0', '4/3', '0', 'pi'],
+    ['x^3 ln(x + 1)', '20ln(4) - 8/3', -1, 3],
+    ['x^2 ln(1 - x)', '-11/18', 0, 1],
+    ['cos(x) ln(sin(x))', '1', 'pi/2', 'pi'],
+  ]);
+});
+
+suite('solving: absolute values and roots', () => {
+  answers('true on part of the line: where', (x) => solved(x).text, [
+    ['|x| = x', 'x ≥ 0'],
+    ['|x| = -x', 'x ≤ 0'],
+    ['|x - 1| = x - 1', 'x ≥ 1'],
+    ['|2x - 4| = 2x - 4', 'x ≥ 2'],
+    ['|x|/x = 1', 'x > 0'],
+    ['sqrt(x^2) = x', 'x ≥ 0'],
+    ['sqrt(x)^2 = x', 'x ≥ 0'],
+    ['|x^2 - 1| = x^2 - 1', 'x ≤ -1 or x ≥ 1'],
+    ['(|x| - x)(x + 3) = 0', 'x = -3 or x ≥ 0'],
+    ['ln(x) = ln(x)', 'x > 0'],
+    ['x/x = 1', 'true for every x except 0'],
+    ['(x^2 - 1)/(x - 1) = x + 1', 'true for every x except 1'],
+  ]);
+  test('… with the pieces an inequality has, and a step that says how', () => {
+    const r = cas.solve('|x| = x');
+    equal(r.intervals, '[0, ∞)');
+    equal(r.always, false);
+    equal(r.result.s, 'x 0 ≥');
+    deepEqual(r.pieces.map((p) => [p.lo?.s ?? null, p.hi, p.loClosed]), [['0', null, true]]);
+    equal(r.steps.at(-1).id, 'solve.where');
+    const every = solved('x/x = 1');
+    equal(every.always, true);
+    deepEqual(every.except.map((n) => n.s), ['0']);
+  });
+  answers('a number in front of the bars or the root', (x) => solved(x).text, [
+    ['-|x| = x - 4', 'x = 2'],
+    ['-2|2x + 5| - 2 = 4x + 6', 'x = -9/4'],
+    ['x - 3sqrt(x) = 4', 'x = 16'],
+    ['2sqrt(x) = x - 3', 'x = 9'],
+    ['2|x - 3| = x', 'x = 2 or x = 6'],
+  ]);
+  test('… leaves nothing unsolved', () => {
+    for (const x of ['2|x - 3| = x', '2sqrt(x) = x - 3']) equal(solved(x).unsolved.length, 0, x);
+  });
+  answers('a power with an even top has two roots', (x) => solved(x).text, [
+    ['x^(2/3) = 4', 'x = -8 or x = 8'],
+    ['x^(4/5) = 16', 'x = -32 or x = 32'],
+    ['x^(-2/3) = 1/4', 'x = -8 or x = 8'],
+    ['(x - 1)^(2/3) = 4', 'x = -7 or x = 9'],
+    ['x^(3/5) = -8', 'x = -32'],
+    ['x^(2/3) = -4', 'no solution'],
+  ]);
+  answers('a small number is not 0, a large answer is an answer', (x) => solved(x).text, [
+    ['sqrt(x) = -10^(-13)', 'no solution'],
+    ['|x| = -10^(-14)', 'no solution'],
+    ['ln(3x) = -200', 'x = 1/(3e^200)'],
+    ['ln(x) = 10^6', 'x = e^1000000'],
+    ['x + f(2) = 3', 'x = -f(2) + 3'],
+  ]);
+});
+
+suite('solving: inequalities', () => {
+  answers('absolute values and roots', (x) => solved(x).text, [
+    ['|x| > x', 'x < 0'],
+    ['|x| <= x', 'x ≥ 0'],
+    ['|x - 1| <= x - 1', 'x ≥ 1'],
+    ['|x + 2| - x <= 2', 'x ≥ -2'],
+    ['sqrt(x)^2 > -1', 'x ≥ 0'],
+    ['x/x > 0', 'x < 0 or x > 0'],
+    ['(x + 4)^(2/3) >= 5', 'x ≤ -5sqrt(5) - 4 or x ≥ 5sqrt(5) - 4'],
+    ['|x| + 10^(-16) <= 0', 'no solution'],
+    ['(x - 1)(x - 1 - 10^(-13)) < 0', '1 < x < 10000000000001/10000000000000'],
+    ['x^2 + 10^(-40) > 0', 'true for every x'],
+  ]);
+  answers('an end is in when the inequality holds at it, and only then', (x) => solved(x).intervals, [
+    ['x ln(x) >= 0', '[1, ∞)'],
+    ['x ln(x) <= 0', '(0, 1]'],
+    ['x/ln(x) >= 0', '(1, ∞)'],
+    ['sqrt(x^2 - 6x - 4) <= 1/2', '[-sqrt(53)/2 + 3, -sqrt(13) + 3] ∪ [sqrt(13) + 3, sqrt(53)/2 + 3]'],
+    ['(x^2 - 2x - 3)/(-x^2 + 6x + 6) > 0', '(-1, -sqrt(15) + 3) ∪ (3, sqrt(15) + 3)'],
+  ]);
+  answers('a tangent changes sign at its poles too', (x, lo, hi) => solved(x, { interval: [lo, hi] }).intervals, [
+    ['tan(x) > 1', '(π/4, π/2) ∪ (5π/4, 3π/2)', '0', '2pi'],
+    ['tan(x) < 0', '(π/2, π)', '0', 'pi'],
+    ['1/cos(x) > 2', '(π/3, π/2) ∪ (3π/2, 5π/3)', '0', '2pi'],
+    ['1/sin(x) > 0', '(0, π)', '0', '2pi'],
+  ]);
+});
+
+suite('solving: answers that repeat', () => {
+  const within = (x, lo, hi) => solved(x, { interval: [lo, hi] }).text;
+  answers('on an interval: every repeat, each checked', within, [
+    ['x sin(x) = 0', 'x = 0 or x = π or x = 2π', '0', '7'],
+    ['sin(pi x) = 0', 'x = 0 or x = 1 or x = 2 or x = 3 or x = 4 or x = 5', '0', '5'],
+    ['sin(cos(x)) = 0', 'x = π/2 or x = 3π/2', '0', '2pi'],
+    ['sin(2x)/(1 + cos(x)) = 0', 'x = 0 or x = π/2 or x = 3π/2 or x = 2π', '0', '2pi'],
+  ]);
+  test('a list that may not be all of them says so', () => {
+    const r = solved('sin(5cos(x)) = 0', { interval: ['0', '2pi'] });
+    equal(r.text, 'x = arccos(π/5) or x = π/2 or x = 3π/2 or x = -arccos(π/5) + 2π');
+    equal(r.unsolved.length, 1);
+  });
+  answers('a period only when every answer repeats by it', (x) => { const r = solved(x); return `${r.text}, ${r.period ? toText(r.period) : r.period}`; }, [
+    ['sin(x) = 1/2', 'x = π/6 or x = 5π/6, 2π'],
+    ['sin(pi x) = 0', 'x = 0 or x = 1, 2'],
+    ['sin(cos(x)) = 0', 'x = -π/2 or x = π/2, 2π'],
+    ['x sin(x) = 0', 'x = 0 or x = π, 2π'],
+    ['(x - 1)sin(x) = 0', 'x = 0 or x = 1 or x = π, null'],
+    ['sin(x)/(x - 6pi) = 0', 'x = 0 or x = π, null'],
+    ['sqrt(x - 10)sin(x) = 0', 'x = 10 or x = 4π or x = 5π, null'],
+    ['(1 - cos(x))/x = 0', 'x = 2π, null'],
+    ['sin(x)/x = 0', 'x = π or x = 2π, null'],
+    ['sin(1/x) = 0', 'x = 1/π, null'],
+  ]);
+  test('… and the step that looks past the first period', () => {
+    const r = cas.solve('(1 - cos(x))/x = 0');
+    assert(r.periodic, 'there are more');
+    assert(r.steps.some((s) => s.id === 'solve.repeats' && /every 2π from 0/.test(s.explanation)), r.steps.map((s) => s.id).join());
+  });
+});
+
+suite('solving: numbers when there is no exact way', () => {
+  const near = (x) => solved(x, { approximate: true });
+  test('each root once, to the last digit', () => {
+    equal(near('sin(x) = x/3').text, 'x = -2.27886266007583 or x = 0 or x = 2.27886266007583');
+    assert(near('tan(x) = x').text.includes('or x = 4.49340945790906 or'), 'the root is 4.493409457909064…, between two doubles');
+    equal(near('x^5 + x = 10^(-6)').text, 'x = 0.000001');
+    equal(near('x^5 + x = 10^(-20)').text, 'x = 1·10^(-20)');
+  });
+  test('a root of the squared equation that only comes near is not one of the equation', () => {
+    equal(near('sqrt(x + 1) = x^3 - 2').text, 'x = 1.53134340430033');   // at 0.86 the sides are 1.364 and -1.364
+    equal(near('8x^5 - 5sqrt(x) = 10^(-8)').text, 'x = 0.900824115749036');   // at 4·10^(-18) the left side is -10^(-8)
+  });
+  test('true all along an interval is not a list of points, and none found is not none', () => {
+    for (const x of ['floor(x) = 2', 'e^x + x^2 = 0']) {
+      const r = near(x);
+      equal(r.solutions.length, 0, x);
+      equal(r.unsolved.length, 1, x);
+      assert(!/no solution/.test(r.text), `${x}: ${r.text}`);
+    }
+  });
+});
+
+suite('derivatives: a function whose inside is a number', () => {
+  answers('arccos(x/x) is arccos(1)', (x) => cas.diff(x, 'x', { steps: false }).text, [
+    ['-(arccos(x/x))', '0'],
+    ['((x - x))^(1/2)', '0'],
+    ['|x - x|^4', '0'],
+  ]);
+  refusals('… and one with no value anywhere has no derivative', (x) => cas.diff(x, 'x'), [['ln(x - x)', 'division by zero']]);
+});
+
+suite('limits: what took seconds', () => {
+  test('a power of a sum of functions', () => {
+    equal(quick('(x + sin(x) + 1)^10', () => cas.simplify('(x + sin(x) + 1)^10', { steps: false }).text, 5000), '(x + sin(x) + 1)^10');
+    quick('a product squared', () => cas.simplify('(((cot(x)+(sqrt(3)-x)))*(((6+x))*((pi+x))))^2', { steps: false }), 8000);
+  });
+  test('a trig equation on an interval, a numeric root beside poles', () => {
+    quick('cos(x) tan(3x) = 0', () => solved('cos(x) tan(3x) = 0', { interval: ['0', '2pi'] }));
+    quick('tan(x) = x', () => solved('tan(x) = x', { approximate: true }));
   });
 });
 

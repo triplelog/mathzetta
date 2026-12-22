@@ -3,8 +3,9 @@ name: Integrals
 # mode: integrate. `f v 2 int` is ∫ f dv (MathZetta's postfix; the 2 counts f and v).
 # Each rule turns one integral into smaller ones, or into an answer. The CAS also
 # tries, when no rule fits: multiplying out, a linear substitution (∫ f(ax + b) dx
-# from the rule for ∫ f(u) du), and integration by parts for polynomial × e^, sin,
-# cos, ln, arctan. Definite integrals are the antiderivative between the limits.
+# from the rule for ∫ f(u) du), the methods of src/cas/integrate.js and methods.js
+# (partial fractions, trig powers and substitutions, u = e^x …), and integration by
+# parts for polynomial × e^, sin, cos, ln, arctan. Definite integrals are the antiderivative between the limits.
 #
 # Patterns see the normal form: 1/x is "1 x /", x^-2 is "1 x 2 ^ /", √x is "x sqrt",
 # 1/√(1 - x²) is "1 x 2 ^ neg 1 + sqrt /".
@@ -161,7 +162,7 @@ rules:
       - [sameAs, u, v]
       - [freeOf, n, v]
     output: v 1 n / 1 + ^ 1 n / 1 + /
-    explain: "The {n}th root of {v} is {v}^(1/{n}): add 1 to the power and divide by it."
+    explain: "The root is a power, {v}^(1/{n}): add 1 to the power and divide by it."
     tags: [power]
 
   - id: i-exp
@@ -212,3 +213,17 @@ rules:
   - { id: i-cosh, name: Integral of cosh, mode: integrate, pattern: u cosh v 2 int, require: [[sameAs, u, v]], output: v sinh, tags: [trig], explain: "The derivative of sinh {v} is cosh {v}." }
   - { id: i-arctan, name: Integral of 1/(1 + x²), mode: integrate, pattern: 1 u 2 ^ 1 + / v 2 int, require: [[sameAs, u, v]], output: v arctan, tags: [trig], explain: "The derivative of arctan {v} is 1/(1 + {v}²)." }
   - { id: i-arcsin, name: Integral of 1/√(1 - x²), mode: integrate, pattern: 1 u 2 ^ neg 1 + sqrt / v 2 int, require: [[sameAs, u, v]], output: v arcsin, tags: [trig], explain: "The derivative of arcsin {v} is 1/√(1 - {v}²)." }
+  - { id: i-csc-squared-written, name: Integral of csc², mode: integrate, pattern: u csc 2 ^ v 2 int, require: [[sameAs, u, v]], output: v cot neg, tags: [trig], explain: "The derivative of -cot {v} is csc²{v}." }
+  - { id: i-one-over-cos, name: Integral of 1/cos, mode: integrate, pattern: 1 u cos / v 2 int, require: [[sameAs, u, v]], output: v sec v tan + abs ln, tags: [trig], explain: "1/cos {v} is sec {v}, the derivative of ln|sec {v} + tan {v}|." }
+  - { id: i-one-over-sin, name: Integral of 1/sin, mode: integrate, pattern: 1 u sin / v 2 int, require: [[sameAs, u, v]], output: v csc v cot + abs ln neg, tags: [trig], explain: "1/sin {v} is csc {v}, the derivative of -ln|csc {v} + cot {v}|." }
+  - { id: i-tanh, name: Integral of tanh, mode: integrate, pattern: u tanh v 2 int, require: [[sameAs, u, v]], output: v cosh ln, tags: [trig], explain: "tanh = sinh/cosh, and ln(cosh {v}) differentiates to it." }
+  - { id: i-sinh-squared, name: Integral of sinh², mode: integrate, pattern: u sinh 2 ^ v 2 int, require: [[sameAs, u, v]], output: 2 v * sinh 4 / v 2 / -, tags: [trig], explain: "sinh²{v} = (cosh 2{v} - 1)/2, which integrates term by term." }
+  - { id: i-cosh-squared, name: Integral of cosh², mode: integrate, pattern: u cosh 2 ^ v 2 int, require: [[sameAs, u, v]], output: 2 v * sinh 4 / v 2 / +, tags: [trig], explain: "cosh²{v} = (cosh 2{v} + 1)/2, which integrates term by term." }
+  - { id: i-one-over-cosh-squared, name: Integral of 1/cosh², mode: integrate, pattern: 1 u cosh 2 ^ / v 2 int, require: [[sameAs, u, v]], output: v tanh, tags: [trig], explain: "The derivative of tanh {v} is 1/cosh²{v}." }
+  # the square roots of half-angle formulas: √(1 + cos x) = |sin x|/√(1 - cos x)
+  - { id: i-root-one-plus-cos, name: Integral of √(1 + cos x), mode: integrate, pattern: u cos 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v sin * v cos 1 + sqrt /, tags: [trig], explain: "Times √(1 - cos {v}) above and below, the top is |sin {v}|: a substitution then gives 2·sin {v}/√(1 + cos {v})." }
+  - { id: i-root-one-minus-cos, name: Integral of √(1 - cos x), mode: integrate, pattern: u cos neg 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v sin * v cos neg 1 + sqrt / neg, tags: [trig], explain: "Times √(1 + cos {v}) above and below, the top is |sin {v}|: a substitution then gives -2·sin {v}/√(1 - cos {v})." }
+  - { id: i-root-one-plus-sin, name: Integral of √(1 + sin x), mode: integrate, pattern: u sin 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v cos * v sin 1 + sqrt / neg, tags: [trig], explain: "Times √(1 - sin {v}) above and below, the top is |cos {v}|: a substitution then gives -2·cos {v}/√(1 + sin {v})." }
+  - { id: i-root-one-minus-sin, name: Integral of √(1 - sin x), mode: integrate, pattern: u sin neg 1 + sqrt v 2 int, require: [[sameAs, u, v]], output: 2 v cos * v sin neg 1 + sqrt /, tags: [trig], explain: "Times √(1 + sin {v}) above and below, the top is |cos {v}|: a substitution then gives 2·cos {v}/√(1 - sin {v})." }
+  - { id: i-abs, name: Integral of |x|, mode: integrate, pattern: u abs v 2 int, require: [[sameAs, u, v]], output: v v abs * 2 /, tags: [power], explain: "{v}²/2 to the right of 0 and -{v}²/2 to the left of it: {v}·|{v}|/2." }
+  - { id: i-power-abs, name: Integral of xⁿ·|x|, mode: integrate, pattern: u n ^ u abs * v 2 int, commutative: true, require: [[sameAs, u, v], [freeOf, n, v]], when: { n: [isPositiveInteger] }, output: v n 1 + ^ v abs * n 2 + /, tags: [power], explain: "Add 1 to the power of {v} and divide by the new power, counting |{v}| as one: {result}." }

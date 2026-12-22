@@ -321,8 +321,8 @@ export interface CASOptions {
     read?: (text: string) => string[] | Expr;
 }
 export type IntegrateOptions = CallOptions & {
-    from?: string | number;
-    to?: string | number;
+    from?: ExprInput | number;
+    to?: ExprInput | number;
     /** true: + C (c or K when the integrand has a C); a string: that name. */
     constant?: boolean | string;
 };
@@ -370,23 +370,39 @@ export interface CAS {
     solve(input: ExprInput, v?: string, options?: SolveOptions): CASResult & {
         solutions: Expr[];
         variable: string;
-        /** True for every value of the variable (x = x). */
+        /** True for every value of the variable (x = x), or for every value but those in `except`. */
         always: boolean;
+        /** With `always`: the values where the equation itself has none (0 for x/x = 1). Absent when there are none. */
+        except?: Expr[];
         /** Equations left that no exact method solves (try { approximate: true }). */
         unsolved: Expr[];
+        /**
+         * Are these all the solutions? false when there may be more: a part is `unsolved`, or some were found by a
+         * search by numbers, from -400 to 400 ({ approximate } on x = cos(x)). Exact methods find every one, and the
+         * real roots of a polynomial are counted, so they are all there as decimals too. (A periodic answer's repeats
+         * are `period`'s to say, not this.)
+         */
+        complete: boolean;
         /**
          * A sine, cosine or tangent was undone: `solutions` are the answers in one period, and there are infinitely
          * many more. cos(2x) = 0 gives x = -π/4 or π/4, with `period` π: every answer is one of those plus a whole
          * multiple of π.
          */
         periodic?: boolean;
-        /** How often periodic answers repeat (2π or π over the unknown's coefficient); null when they do not repeat evenly (sin(x²) = 0) or the branches differ. */
+        /**
+         * How often periodic answers repeat: every answer is one of `solutions` plus a whole multiple of it (branches with
+         * different periods are listed over one they share: sin(x)·cos(2x) = 0 is -π/4, 0, π/4 every π). null when
+         * they don't all repeat by one period (sin(x²) = 0; (x - 1)·sin(x) = 0, whose 1 is on its own): with
+         * `periodic` true, there are more answers than those listed.
+         */
         period?: Expr | null;
         /** With `{ interval }`: its two ends, as given (the answers are those in it, every repeat of a repeating one). */
         interval?: [Expr, Expr];
         /**
          * For an inequality (<, >, ≤, ≥, or a chain a < E < b): where it holds, by a sign chart. Each piece is an
-         * interval, ends exact (null: −∞ or ∞), or a single point (lo = hi). null when it can't be charted (trig).
+         * interval, ends exact (null: −∞ or ∞), or a single point (lo = hi). null when it can't be charted (trig without
+         * an `interval`). An equation that is true on part of the line has them too (|x| = x: x ≥ 0), with `solutions`
+         * empty and `result` and `text` the same condition an inequality gives.
          */
         pieces?: { lo: Expr | null; hi: Expr | null; loClosed: boolean; hiClosed: boolean }[] | null;
         /** The same in interval notation: '(-∞, -2) ∪ (2, ∞)', '[-2, 2]', '{0}', '∅'. */
@@ -410,17 +426,27 @@ export interface CAS {
         right?: Expr | null;
     };
     /**
-     * Linear equations in several unknowns. `solution` is null unless there is exactly one. The steps are a chain over the
-     * whole system (equations joined by &), one for each thing done to an equation: system.swap, system.scale,
-     * system.subtract, system.subtract-multiple, system.add, system.add-multiple.
+     * Equations in several unknowns, linear or not: `solutions` has every solution, sorted, each { x, y, … } exact, and
+     * `solution` is the one there is when there is exactly one (else null). `status`: 'several' is two or more, 'many'
+     * infinitely many. `vars` names the unknowns (default: every letter); other letters are constants, and an answer
+     * with them holds where nothing in it is divided by 0. A CasError when no exact method finds them all.
+     *
+     * The steps are a chain over the whole system (equations joined by &, solutions by |), one for each thing done to an
+     * equation. Linear: system.swap, system.scale, system.subtract, system.subtract-multiple, system.add,
+     * system.add-multiple. Otherwise those, solve()'s own steps, and system.solve-for, system.substitute,
+     * system.put-in, system.back, system.collect, system.product, system.shapes, system.always, system.no-case,
+     * system.solutions.
      */
-    solveSystem(equations: ExprInput[], vars?: string[], options?: CallOptions): { solution: Record<string, Expr> | null; status: 'none' | 'one' | 'many'; text: string; steps: CASStep[] };
+    solveSystem(equations: ExprInput[], vars?: string[], options?: CallOptions): { solution: Record<string, Expr> | null; solutions: Record<string, Expr>[]; status: 'none' | 'one' | 'several' | 'many'; text: string; steps: CASStep[] };
     /** Put values in ({ x: 2 } or { x: 'y 1 +' }) and simplify. */
     substitute(input: ExprInput, values: Record<string, number | string | Expr>, options?: CallOptions): CASResult;
-    /** A decimal to `digits` significant figures (default 15; any number). */
-    /** `number` is null when unknowns are left (they stay, the constants around them become decimals). */
+    /**
+     * A decimal to `digits` significant figures (default 15; any number). `exact`: the decimal is the value itself, proven
+     * (1/8; not 1/3, nor a value taken for 0 because 500 digits can't tell it from 0). `number` is null when unknowns are
+     * left (they stay, the constants around them become decimals). Throws a CasError where there is no value (tan(π/2)).
+     */
     approximate(input: ExprInput, options?: { digits?: number; scope?: Record<string, number | string | bigint> }): { result: Expr; text: string; number: number | null; exact: boolean; re?: number; im?: number };
-    /** Are a and b the same? */
+    /** Are a and b the same? `how`: 'exact' is a proof, 'numeric' a comparison at sample points. */
     equivalent(a: ExprInput, b: ExprInput): { equal: boolean; how: string };
     /** Mode names in its rules. */
     modes(): string[];
@@ -434,7 +460,7 @@ export const DETAIL: { full: string[]; normal: string[]; brief: string[] };
 export class CasError extends Error {}
 /** A node as readable text ('3x^2·sin(x)'). */
 export function toText(node: Expr): string;
-/** A constant expression to `digits` significant figures; exact: no rounding happened. */
+/** A constant expression to `digits` significant figures; exact: the decimal is the value itself, proven. */
 export function approximate(node: Expr, options?: { digits?: number; scope?: Record<string, number | string | bigint> }): { text: string; node: Expr; number: number; exact: boolean; re: number; im: number };
 /** The shipped rule files, bundled (rules/calculus.yaml and rules/cas/*.yaml). */
 export const DEFAULT_RULES: string[];

@@ -12,12 +12,11 @@
 // sin x/(1 + cos x) + (1 + cos x)/sin x → 2 csc x.
 
 import { op, sym, isOp, isNum, exactNum } from '../expr.js';
-import { canon, display, normal, add, mul, termsOf, N, Q } from './form.js';
+import { canon, display, normal, add, mul, termsOf, TRIG } from './form.js';
 import { expand, coefficients, together, cancel, drawFactored } from './poly.js';
 import { substitute } from './solve.js';
 import { rewrite } from './rules.js';
 
-const TRIG = new Set(['sin', 'cos', 'tan', 'sec', 'csc', 'cot']);
 const MAX_TERMS = 200;
 const two = () => exactNum('2');
 
@@ -42,11 +41,12 @@ export function trigShapes(cas, node) {
   const out = [];
   const doubled = hasDouble(node);
   // three ways with sin² + cos² = 1: every sin² written in cos, every cos² in sin, or neither (so cos² − sin² can factor)
-  for (const mode of ['sin', 'cos', 'none']) {
+  // (or each of top and bottom the way it is shorter: sin²/cos², from (1 − cos²)/cos²)
+  const shorter = (p) => { const [a, b] = ['sin', 'cos'].map((m) => reduce(p, atoms, m)); return a && b && termsOf(b).length < termsOf(a).length ? b : a; };
+  for (const mode of ['sin', 'cos', 'each', 'none']) {
     try {
       const plain = [expand(x.num), expand(x.den)];
-      const num = mode === 'none' ? plain[0] : reduce(x.num, atoms, mode);
-      const den = mode === 'none' ? plain[1] : reduce(x.den, atoms, mode);
+      const [num, den] = mode === 'none' ? plain : [x.num, x.den].map((p) => (mode === 'each' ? shorter(p) : reduce(p, atoms, mode)));
       if (!num || !den) continue;
       const used = display(num).s !== display(plain[0]).s || display(den).s !== display(plain[1]).s;   // sin² + cos² = 1 changed something
       const shapes = [{ p: over(num, den), how: used ? 'pythagorean' : doubled ? 'expand-double' : 'sin-cos' }];
@@ -65,7 +65,7 @@ const hasTrig = (n) => isOp(n) && (TRIG.has(n.op) || n.args.some(hasTrig));
 const hasDouble = (n) => isOp(n) && (((n.op === 'sin' || n.op === 'cos') && isOp(n.args[0]) && n.args[0].op === '*' && isNum(n.args[0].args[0]) && Number(n.args[0].args[0].value) === 2) || n.args.some(hasDouble));
 
 /** tan, sec, csc and cot as sin and cos; sin 2u and cos 2u as the base angle's. */
-function toSinCos(n) {
+export function toSinCos(n) {
   if (!isOp(n)) return n;
   const args = n.args.map(toSinCos);
   const [u] = args;
@@ -175,6 +175,11 @@ function name(cas, node) {
         return Number(args[0].value) === 1 ? powered : op('*', [args[0], powered]);
       }
     }
+    // sin²/cos² is tan² (sin/cos is a rule)
+    if (n.op === '/' && args.every((a) => isOp(a) && a.op === '^' && isOp(a.args[0])) && args[0].args[1].s === args[1].args[1].s && args[0].args[0].args[0]?.s === args[1].args[0].args[0]?.s) {
+      const ratio = { 'sin cos': 'tan', 'cos sin': 'cot' }[args.map((a) => a.args[0].op).join(' ')];
+      if (ratio) return op('^', [op(ratio, args[0].args[0].args), args[0].args[1]]);
+    }
     return op(n.op, args);
   };
   const named = rewrite(normal(rename(node)), cas.set.view('simplify'), { format: cas.format }).node;
@@ -187,5 +192,3 @@ function name(cas, node) {
     return named;
   }
 }
-
-export { N, Q };

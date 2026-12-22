@@ -137,6 +137,8 @@ table('cas: solving', (x) => text(cas.solve(x, 'x', { steps: false })), [
   ['x^3 - 6x^2 + 11x - 6 = 0', 'x = 1 or x = 2 or x = 3'],
   ['x^4 - 5x^2 + 4 = 0', 'x = -2 or x = -1 or x = 1 or x = 2'],
   ['x^3 = -8', 'x = -2'],
+  ['x^(2/3) = 4', 'x = -8 or x = 8'],
+  ['x^(3/2) = 8', 'x = 4'],
   ['e^x = 5', 'x = ln(5)'],
   ['ln(x) = 2', 'x = e^2'],
   ['2^x = 8', 'x = 3'],
@@ -953,7 +955,8 @@ suite('cas: the steps of solve and limit are a chain over the whole line', () =>
     deepEqual(period('tan(3x) = 1'), ['x = π/12', true, 'π/3']);
     deepEqual(period('sin(x/2) = 0'), ['x = 0 or x = 2π', true, '4π']);
     deepEqual(period('sin(x^2) = 0').slice(1), [true, null]);                    // periodic, but not evenly
-    deepEqual(period('sin(x) cos(2x) = 0').slice(1), [true, null]);              // the branches differ
+    deepEqual(period('sin(x) cos(2x) = 0'), ['x = -π/4 or x = 0 or x = π/4', true, 'π']);   // the branches differ: one period they share
+    deepEqual(period('sin(x) cos(sqrt(2) x) = 0').slice(1), [true, null]);       // …and here they share none
     deepEqual(period('x^2 = 4').slice(1), [false, null]);
     deepEqual(period('sin(x) = 2'), ['no solution', false, null]);
   });

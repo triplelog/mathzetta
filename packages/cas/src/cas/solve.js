@@ -7,17 +7,26 @@
 //   3. several terms: a polynomial (factor over the rationals, the quadratic
 //      formula, rational roots), a product equal to 0 (each factor), a fraction
 //      (clear the denominator), or a polynomial in e^x, sin x … (substitute)
-//   4. if allowed (approximate), numeric roots
+//   4. the equation written another way (equations.js), and from the start again
+//   5. if allowed (approximate), decimals: a polynomial's real roots are counted, so all of them; anything else is
+//      searched for sign changes, and the answer is not `complete`
 // Every answer is checked in the original equation; answers that don't fit
 // (√ squared, ln of a negative, a zero denominator) are dropped, with a step.
+// Undoing a periodic function gives the answers of one period: each is marked with
+// that period (`found.periods`), and where the equation is more than that function
+// (sin(x)/x = 0) its repeats are checked too. An equation that comes down to one
+// true for every x (|x| = x, once |x| is x) is charted, for where it really holds.
 
 import { op, sym, isOp, walk, replaceAt, exactNum } from '../expr.js';
 import {
-  N, isN, add, mul, neg, div, pow, powFactor, canon, display, normal, termsOf, splitCoef, factorsOf, freeSymbols, keyOf, Q, CasError, settings, imaginaryUnit,
+  N, isN, add, mul, neg, div, pow, powFactor, canon, display, normal, termsOf, splitCoef, factorsOf, freeSymbols, keyOf, Q, CasError, settings, TRIG, POLES,
 } from './form.js';
-import { coefficients, rationalCoefficients, factorForm, drawFactored, together, mentions, rationalRoots, expand } from './poly.js';
+import { coefficients, rationalCoefficients, fromCoefficients, factorOverQ, factorForm, drawFactored, together, mentions, rationalRoots, realRoots, expand } from './poly.js';
 import { rewrite } from './rules.js';
-import { approximate } from './approx.js';
+import { approximate, signOf } from './approx.js';
+import { TooLarge, plainDecimal } from './rational.js';
+import { otherWay } from './equations.js';
+import { rootOfLetters } from './multi.js';
 
 const eq = (l, r) => op('=', [l, r]);
 const ZERO_NODE = normal(op('+', [sym('x'), op('neg', [sym('x')])]));
@@ -25,7 +34,7 @@ const isEquation = (n) => isOp(n) && n.op === '=';
 
 /**
  * @param {object} cas  { set, step(id, name, tags, from, to, values), format }
- * @returns {{ solutions: node[], unsolved: node[], steps }}
+ * @returns {{ solutions: node[], unsolved: node[], complete: boolean, steps }}
  */
 export function solveEquation(cas, input, v, options = {}) {
   const steps = [];
@@ -34,81 +43,263 @@ export function solveEquation(cas, input, v, options = {}) {
   const original = isEquation(input) ? input : eq(input, ZERO_NODE);
   const start = eq(normal(original.args[0]), normal(original.args[1]));
   if (start.s !== original.s) record('normal', 'Work out each side', ['tidy', 'arithmetic'], original, start);
-  const found = [];
-  const unsolved = [];
-  const numericFound = new Set();
-  found.numeric = numericFound;
+  const found = newFound();
+  let unsolved = [];
   solveBranch(cas, start, v, options, record, found, unsolved, 0);
 
-  // Check each answer in the original equation, and keep each once.
-  const out = [];
-  const seen = new Set();
   // an answer in letters is written as one canceled fraction when that is shorter (b·c/(a - c), not b·c/(a·(1 - c/a)))
-  const tidy = (n) => (freeSymbols(n).size && cas.simplify ? cas.simplify(n, { steps: false }).result : rewrite(n, cas.set.view('simplify'), { format: cas.format }).node);
-  const periodOf = new Map();   // an answer → how often it repeats (null: not evenly)
-  // numeric roots stay as their decimals (the normal form would make them fractions)
+  const tidy = (n) => {
+    try {
+      return freeSymbols(n).size && cas.simplify ? cas.simplify(n, { steps: false }).result : rewrite(n, cas.set.view('simplify'), { format: cas.format }).node;
+    } catch (error) {
+      if (error instanceof CasError) return n;   // 1/arcsin(0), from sin(1/x) = 0: it has no value, as the check will say
+      throw error;
+    }
+  };
+  // Each answer once, with how often it comes back in every branch that gave it (none: that branch gave it alone).
+  // Numeric roots stay as their decimals (the normal form would make them fractions).
+  const answers = new Map();
   for (const raw of found) {
-    const value = numericFound.has(raw) ? raw : tidy(raw);
-    const k = value.s;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    // numeric roots are as close as their digits, not exact: they are not checked
-    const why = numericFound.has(raw) ? null : check(original, v, value);
-    if (why) {
-      record('solve.reject', 'Check the answer', ['check'], eq(sym(v), value), eq(sym(v), value), { value, reason: why });
+    const isNumeric = found.numeric.has(raw);
+    const value = isNumeric ? raw : tidy(raw);
+    const known = answers.get(value.s) ?? { value, isNumeric: isNumeric && (found.numeric.get(raw) ?? raw), repeats: [], raw: new Set() };
+    if (raw.s !== value.s) known.raw.add(raw);
+    known.repeats.push(found.periods.get(raw) ?? []);
+    answers.set(value.s, known);
+  }
+  // Check each in the original equation, and the ones a period on where that may come out differently.
+  const holds = (n, isNumeric = false) => {
+    const why = check(cas, original, v, isNumeric || n, Boolean(isNumeric));
+    if (why === UNSURE) unsolved.push(original);
+    return why;
+  };
+  const marks = breakpoints(cas, original, v, answers);
+  const out = [];
+  const periodOf = new Map();   // an answer → its period (null: it does not come back evenly)
+  for (const { value, isNumeric, repeats, raw } of answers.values()) {
+    const why = holds(value, isNumeric);
+    // what is said of an answer is said of it worked out: π/2, not arccos(0)
+    const worked = () => { for (const n of raw) record('normal', 'Work out the answer', ['tidy', 'arithmetic'], eq(sym(v), n), eq(sym(v), value)); };
+    const period = repeats.flat().find(Boolean);
+    // (on an interval each repeat is checked where it is listed, below)
+    if (!period || !marks || (options.interval && !why)) {
+      if (why === UNSURE) continue;
+      if (why) { worked(); record('solve.reject', 'Check the answer', ['check'], eq(sym(v), value), eq(sym(v), value), { value, reason: why }); continue; }
+      if (repeats.every((list) => list.length)) periodOf.set(value, repeats.flat().includes(null) || !marks ? null : period);
+      out.push(value);
       continue;
     }
-    if (found.periodOf?.has(raw)) periodOf.set(value, found.periodOf.get(raw));
-    out.push(value);
+    const at = (k) => (k === 0 ? value : tidy(display(add([canon(value), mul([N(Q.of(k)), canon(period)])]))));
+    const kept = comesBack((k) => (k === 0 ? why : check(cas, original, v, at(k))) === null, around(value, period, marks));
+    if (kept.far) unsolved.push(original);
+    const values = kept.at.map(at);
+    if (why && !values.length) { worked(); record('solve.reject', 'Check the answer', ['check'], eq(sym(v), value), eq(sym(v), value), { value, reason: why }); continue; }
+    const each = kept.every && (kept.every === 1 ? period : display(mul([N(Q.of(kept.every)), canon(period)])));
+    if (values.length > 1 || why) {
+      worked();
+      record('solve.repeats', 'Check the ones a period on', ['check'], eq(sym(v), value), values.map((n) => eq(sym(v), n)).reduce((acc, e) => op('|', [acc, e])), { value, period, answers: sym(values.map((n) => cas.format(n)).join(', ')) });
+    }
+    for (const n of values) {
+      if (out.some((o) => o.s === n.s)) continue;
+      periodOf.set(n, repeats.flat().includes(null) ? null : each);
+      out.push(n);
+    }
   }
   out.sort(byValue);
+  // it came down to something true for every x: where the equation itself holds
+  let always = unsolved.some((e) => e.always);
+  unsolved = [...new Set(unsolved.filter((e) => !e.always))];
+  if (always) {
+    const where = whereAlways(cas, original, v, out, options.interval);
+    const none = { solutions: [], unsolved: [], steps, always: false, periodic: false, period: null, complete: true };
+    if (!where) return { ...none, unsolved: [original], complete: false };
+    if (where.pieces) {
+      // (only points, no stretch of the line: they are the solutions)
+      if (where.pieces.every((p) => p.lo && p.hi && p.lo.s === p.hi.s)) return { ...none, solutions: where.pieces.map((p) => p.lo) };
+      return { ...none, pieces: where.pieces, points: where.points };
+    }
+    return { ...none, solutions: out, unsolved, always, except: where.except };
+  }
+  // every method above finds all there is, but for a search by numbers
+  const complete = () => !record.searched && !unsolved.length;
   // on an interval: every answer in it (a repeating one at each of its repeats), and only those
   if (options.interval) {
-    const listed = inInterval(cas, out, periodOf, options.interval, (n) => tidy(n), original, v);
-    if (listed.uneven) unsolved.push(...listed.uneven);
+    const listed = inInterval(cas, [...answers.values()], options.interval, tidy, original, v);
+    if (listed.uneven) unsolved.push(original);
     // (the step from the answers of one period to these is added by the caller, after the chain's last line)
-    return { solutions: listed.values, base: out, unsolved, steps, always: unsolved.some((e) => e.always), periodic: false, period: null,
+    return { solutions: listed.values, base: out, unsolved: [...new Set(unsolved)], steps, always: false, periodic: false, period: null, complete: complete(),
       interval: [listed.lo, listed.hi] };
   }
   // answers that repeat (a periodic function was undone): one period of them is given, and how often they repeat
-  // when every branch agrees on it
-  const periods = found.periods ?? [];
-  const period = out.length && periods.length && periods.every((p) => p && p.s === periods[0].s) ? periods[0] : null;
-  return { solutions: out, unsolved, steps, always: unsolved.some((e) => e.always), periodic: periods.length > 0 && out.length > 0, period };
+  // when that is the same for every one
+  const periods = out.map((n) => periodOf.get(n)).filter((p) => p !== undefined);
+  const even = periods.length > 0 && periods.every((p) => p && p.s === periods[0].s) && out.every((n) => periodOf.has(n) || out.some((o) => periodOf.has(o) && isRepeat(n, o, periods[0])));
+  // an answer that two branches gave comes back as each of them does: 0 every 2π and every 4π/3
+  const others = [...answers.values()].filter(({ value }) => periodOf.get(value)).flatMap(({ value, repeats }) =>
+    repeats.map((list) => list.find(Boolean)).filter((p) => p && p.s !== periodOf.get(value).s).map((p) => [value, p]));
+  const plain = { solutions: out, unsolved, steps, always: false, periodic: periods.length > 0, period: even ? periods[0] : null, complete: complete() };
+  if (!periods.length || (even && !others.length)) return plain;
+  const spread = out.every((n) => periodOf.get(n)) && marks
+    && others.every(([n, p]) => comesBack((k) => check(cas, original, v, tidy(shifted(n, p, k))) === null, around(n, p, marks)).every === 1)
+    && inOnePeriod([...out.map((n) => [n, periodOf.get(n)]), ...others], tidy);
+  if (!spread) return { ...plain, period: null };
+  if (spread.values.length === out.length && spread.values.every((n, i) => n.s === out[i].s)) return { ...plain, period: spread.period };
+  // (the step from `base` to these is added by the caller, after the chain's last line)
+  return { ...plain, solutions: spread.values, base: out, period: spread.period };
+}
+
+/** n + k·period */
+const shifted = (n, period, k) => display(add([canon(n), mul([N(Q.of(k)), canon(period)])]));
+
+const MAX_IN_ONE_PERIOD = 12;
+
+/**
+ * Answers that repeat by different periods ([answer, period] …), listed over one stretch in which all of them do:
+ * sin(x)·cos(2x) = 0 is 0 and π every 2π, -π/4 and π/4 every π, so -π/4, 0 and π/4 every π. The shortest such period,
+ * its answers between minus and plus half of it. null when there is none (periods of 2π and √2·π), or for a long list.
+ */
+function inOnePeriod(entries, tidy) {
+  if (!entries.every((pair) => pair.every((n) => Number.isFinite(numeric(n)?.re)))) return null;   // (letters in it)
+  const unit = canon(entries[0][1]);
+  const sizes = entries.map(([, p]) => canon(op('/', [p, display(unit)])));
+  if (!sizes.every((r) => isN(r) && r.q.sign > 0)) return null;
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  // lcm of the fractions n/d in lowest terms: lcm of the n's over gcd of the d's
+  const top = sizes.reduce((acc, { q }) => (acc / gcd(acc, q.n)) * q.n, 1n);
+  const bottom = sizes.reduce((acc, { q }) => gcd(acc, q.d), 0n);
+  const turns = Q.of(top).div(Q.of(bottom));
+  const counts = sizes.map(({ q }) => Number(turns.div(q).n));
+  if (counts.reduce((a, b) => a + b, 0) > 6 * MAX_IN_ONE_PERIOD) return null;
+  const length = (q) => display(mul([N(q), unit]));
+  // each answer once, as a share of the whole stretch
+  const whole = numeric(length(turns)).re;
+  const share = (n) => { const s = numeric(n).re / whole; return s - Math.floor(s + 1e-9); };
+  const near = (a, b) => Math.abs(a - b) < 1e-8 || Math.abs(Math.abs(a - b) - 1) < 1e-8;
+  const all = [];
+  entries.forEach(([n, p], i) => {
+    for (let k = 0; k < counts[i]; k++) {
+      const at = share(shifted(n, p, k));
+      if (!all.some((a) => near(a.at, at))) all.push({ at, node: shifted(n, p, k) });
+    }
+  });
+  if (!all.length) return null;
+  // does the list itself repeat within the stretch? The most times it does
+  let times = 1;
+  for (let m = all.length; m > 1 && times === 1; m--) {
+    if (all.length % m === 0 && all.every(({ at }) => all.some((a) => near(a.at, (at + 1 / m) % 1)))) times = m;
+  }
+  if (all.length / times > MAX_IN_ONE_PERIOD) return null;
+  const period = length(turns.div(Q.of(times)));
+  const size = whole / times;
+  const values = [];
+  for (const { node } of all) {
+    const k = -Math.ceil(numeric(node).re / size - 0.5 - 1e-9);   // into (-half, half]
+    const value = tidy(shifted(node, period, k));
+    if (!values.some((o) => o.s === value.s || isRepeat(value, o, period))) values.push(value);
+  }
+  return values.length === all.length / times ? { values: values.sort(byValue), period } : null;
+}
+
+/**
+ * The answers as they are found: an array of nodes, with `periods` (an answer → the period of each periodic function
+ * undone on the way to it, the innermost first; null for one whose answers do not come back evenly) and `numeric`
+ * (the ones found by numbers, close and not exact: each → the same to more figures, or null, for checking it).
+ */
+function newFound() {
+  return Object.assign([], { periods: new Map(), numeric: new Map() });
+}
+
+const MAX_REPEATS_CHECKED = 6;
+
+/**
+ * Of an answer and the ones k periods on (holds(k): does that one solve the equation?), which hold? { every, at }:
+ * the ones at `at` (k's) and every `every` periods from them; every: null when that is not even (0 is the only
+ * repeat that fails sin(x)/x = 0). `near`: the k's where it could change, looked at too.
+ */
+function comesBack(holds, near) {
+  const known = new Map();
+  const at = (k) => { if (!known.has(k)) known.set(k, holds(k)); return known.get(k); };
+  if (at(0) && [1, -1, 2, ...near].every(at)) return { every: 1, at: [0] };
+  const all = Array.from({ length: 2 * MAX_REPEATS_CHECKED + 1 }, (_, i) => i - MAX_REPEATS_CHECKED);
+  for (let m = 2; m <= 4 && !near.length; m++) {
+    const some = all.filter((k) => k >= 0 && k < m && at(k));
+    if (some.length && all.every((k) => k + m > MAX_REPEATS_CHECKED || at(k) === at(k + m))) return { every: m, at: some };
+  }
+  const first = [...all, ...near].sort((a, b) => Math.abs(a) - Math.abs(b) || b - a).find(at);
+  // nothing near: it may still hold far out
+  return first === undefined ? { every: null, at: [], far: [100, -100, 100000, -100000].some(at) } : { every: null, at: [first] };
+}
+
+/** The k's of s + k·p on both sides of each mark (where the equation starts or stops having a value). */
+function around(s, p, marks) {
+  const [at, step] = [numeric(s)?.re, numeric(p)?.re];
+  if (!Number.isFinite(at) || !Number.isFinite(step)) return [];
+  return [...new Set(marks.flatMap((x) => { const k = Math.round((x - at) / step); return [k - 1, k, k + 1]; }))];
+}
+
+/** Is a the answer b some whole number of periods on? */
+function isRepeat(a, b, period) {
+  try { return approximate(op('/', [op('-', [a, b]), period]), { digits: 25 }).node.s.match(/^-?\d+$/) !== null; } catch { return false; }
+}
+
+/**
+ * Where an equation starts or stops having a value, as doubles, apart from what comes back with its periodic
+ * functions (0 for sin(x)/x): only for answers that repeat. null when that can't be worked out.
+ */
+function breakpoints(cas, original, v, answers) {
+  if (![...answers.values()].some((a) => a.repeats.flat().some(Boolean))) return [];
+  const marks = [];
+  for (const expr of restrictions(original, v)) {
+    if (isPeriodic(expr, v)) continue;
+    const solved = solveEquation(cas, eq(expr, ZERO_NODE), v, { steps: false });
+    if (solved.unsolved.length || solved.periodic) return null;
+    for (const n of [...solved.solutions, ...(solved.pieces ?? []).flatMap((p) => [p.lo, p.hi]).filter(Boolean)]) {
+      const at = numeric(n);
+      if (at && at.im === 0) marks.push(at.re);
+    }
+  }
+  return marks;
+}
+
+/** Is v only inside sin, cos, tan … of a·v + b? */
+function isPeriodic(n, v) {
+  if (!freeSymbols(n).has(v)) return true;
+  if (!isOp(n)) return false;
+  return TRIG.has(n.op) ? Boolean(linearCoefficient(n.args[0], v)) : n.args.every((a) => isPeriodic(a, v));
 }
 
 const MAX_IN_INTERVAL = 200;
 
 /**
  * The answers in [lo, hi]: a repeating answer at each of its repeats there (s + k·period), the others if they are in
- * it. An answer that repeats unevenly (sin(x²) = 0) can't be listed: its equation is returned as `uneven`.
+ * it, each checked. `uneven`: some answers repeat unevenly (sin(x²) = 0), so they can't be listed.
  */
-function inInterval(cas, answers, periodOf, [loIn, hiIn], tidy, original, v) {
+function inInterval(cas, answers, [loIn, hiIn], tidy, original, v) {
   const lo = normal(cas.node(loIn)), hi = normal(cas.node(hiIn));
   const a = numeric(lo), b = numeric(hi);
-  if (!a || !b || Math.abs(a.im) > 1e-12 || Math.abs(b.im) > 1e-12) throw new CasError('the interval is two numbers, lo and hi');
+  if (!a || !b || a.im || b.im) throw new CasError('the interval is two numbers, lo and hi');
   if (a.re > b.re) throw new CasError('the interval starts after it ends');
-  const within = (x) => x >= a.re - 1e-9 && x <= b.re + 1e-9;
-  const values = [];
-  const seen = new Set();
-  const keep = (n) => { if (!seen.has(n.s)) { seen.add(n.s); values.push(n); } };
-  let uneven = null;
-  for (const s of answers) {
-    const at = numeric(s);
-    if (!at || Math.abs(at.im) > 1e-12) continue;
-    const period = periodOf.get(s);
-    if (period === undefined) { if (within(at.re)) keep(s); continue; }
-    if (period === null) { uneven = [original]; if (within(at.re)) keep(s); continue; }
-    const p = numeric(period).re;
-    const first = Math.ceil((a.re - at.re) / p - 1e-9), last = Math.floor((b.re - at.re) / p + 1e-9);
-    if (last - first + 1 > MAX_IN_INTERVAL) throw new CasError(`more than ${MAX_IN_INTERVAL} answers in that interval`);
-    for (let k = first; k <= last; k++) {
-      const n = k === 0 ? s : tidy(display(add([canon(s), mul([N(Q.of(k)), canon(period)])])));
-      if (!check(original, v, n)) keep(n);
+  const values = new Map();
+  let uneven = false;
+  const keep = (n, isNumeric) => {
+    if (values.has(n.s) || !(compare(lo, n) <= 0 && compare(n, hi) <= 0)) return;
+    const why = check(cas, original, v, isNumeric || n, Boolean(isNumeric));
+    if (why === UNSURE) uneven = true;
+    else if (!why) values.set(n.s, n);
+  };
+  for (const { value, isNumeric, repeats } of answers) {
+    const at = numeric(value);
+    if (!at || at.im) continue;
+    keep(value, isNumeric);
+    if (repeats.flat().includes(null)) uneven = true;
+    for (const period of new Map(repeats.flat().filter(Boolean).map((p) => [p.s, p])).values()) {
+      const p = numeric(period).re;
+      const first = Math.ceil((a.re - at.re) / p - 1e-9), last = Math.floor((b.re - at.re) / p + 1e-9);
+      if (last - first + 1 > MAX_IN_INTERVAL) throw new CasError(`more than ${MAX_IN_INTERVAL} answers in that interval`);
+      for (let k = first; k <= last; k++) if (k) keep(tidy(display(add([canon(value), mul([N(Q.of(k)), canon(period)])]))));
     }
   }
-  values.sort(byValue);
-  return { values, lo, hi, uneven };
+  return { values: [...values.values()].sort(byValue), lo, hi, uneven };
 }
 
 /** Real answers first, smallest first; then complex ones by real part, then imaginary. */
@@ -116,7 +307,14 @@ function byValue(a, b) {
   const x = numeric(a);
   const y = numeric(b);
   if (x === null || y === null) return a.s < b.s ? -1 : 1;
-  return (Math.abs(x.im) > 0) - (Math.abs(y.im) > 0) || x.re - y.re || x.im - y.im;
+  return (Math.abs(x.im) > 0) - (Math.abs(y.im) > 0) || (x.im || y.im ? x.re - y.re || x.im - y.im : compare(a, b));
+}
+
+/** Two real constants: below 0, 0 or above 0 as a < b, a = b or a > b (by their difference when they are close). */
+function compare(a, b) {
+  const [x, y] = [numeric(a).re, numeric(b).re];
+  if (Math.abs(x - y) > 1e-9 * Math.max(1, Math.abs(x))) return x - y;
+  try { return signOf(op('-', [a, b])); } catch { return x - y; }
 }
 
 function numeric(node) {
@@ -129,22 +327,49 @@ function numeric(node) {
   }
 }
 
-/** Why value doesn't solve the original equation, or null when it does (or can't be told numerically). */
-function check(original, v, value) {
-  const [L, R] = original.args;
-  const others = new Set([...freeSymbols(L), ...freeSymbols(R), ...freeSymbols(value)]);
+/** What check says when the numbers are too large to tell. */
+const UNSURE = Symbol('unsure');
+
+/**
+ * Why value doesn't solve the original equation; null when it does, or when that can't be worked out (letters, a
+ * function with no values); UNSURE when it should be, and can't. A numeric root need only come close.
+ */
+function check(cas, original, v, value, isNumeric = false) {
+  const others = freeSymbols(original);
+  for (const name of freeSymbols(value)) others.add(name);
   others.delete(v);
-  if (others.size) return null;
-  const at = (n) => substitute(n, v, value);
+  if (others.size || walk(original, 'pre').some(({ node }) => isOp(node) && node.op.startsWith('\\:') && !settings.complex)) return null;
+  const [l, r] = original.args.map((n) => substitute(n, v, value));
   try {
-    const l = approximate(at(L), { digits: 40 });
-    const r = approximate(at(R), { digits: 40 });
-    const size = Math.max(1, Math.hypot(l.re, l.im), Math.hypot(r.re, r.im));
-    if (Math.hypot(l.re - r.re, l.im - r.im) > 1e-12 * size) return 'it does not make the two sides equal';
-    return null;
+    const right = approximate(r, { digits: 15 });
+    const size = Math.hypot(right.re, right.im);
+    if (isNumeric) return comesClose(original, v, value, Math.max(1, size)) ? null : 'it does not make the two sides equal';
+    // large sides are compared by their ratio
+    const difference = size > 1e9 ? op('-', [op('/', [l, r]), ONE()]) : op('-', [l, r]);
+    return approximate(difference, { digits: 1 }).text === '0' ? null : 'it does not make the two sides equal';
   } catch (error) {
+    // too large to work out: the same by the rules, or not known
+    if (error instanceof TooLarge) return cas.simplify?.(op('-', [l, r]), { steps: false }).result.s === '0' ? null : UNSURE;
     return `the original equation has no value there (${error.message})`;
   }
+}
+
+/**
+ * Is a root found numerically one of the original equation, not only of a squared one? The two sides differ there by
+ * next to nothing (for sides of this size), or by no more than the root's last digits explain: than moving it by a
+ * millionth changes the difference.
+ */
+function comesClose(original, v, value, size) {
+  const sides = op('-', original.args);
+  const difference = (n) => { const { re, im } = approximate(substitute(sides, v, n), { digits: 15 }); return [re, im]; };
+  const apart = ([a, b], [c, d] = [0, 0]) => Math.hypot(a - c, b - d);
+  const here = difference(value);
+  if (apart(here) <= 1e-12 * size) return true;
+  if (apart(here) > 1e-3 * size) return false;
+  const changes = ['0.999999', '1.000001'].map((k) => {
+    try { return apart(difference(op('*', [value, exactNum(k)])), here); } catch { return Infinity; }   // no value beside it: not known
+  });
+  return apart(here) <= Math.max(...changes);
 }
 
 export function substitute(node, v, value) {
@@ -154,6 +379,7 @@ export function substitute(node, v, value) {
 }
 
 const MAX_DEPTH = 24;
+const MAX_WAYS = 24;
 
 function solveBranch(cas, equation, v, options, record, found, unsolved, depth) {
   if (depth > MAX_DEPTH) return giveUp(cas, equation, v, options, record, found, unsolved);
@@ -174,13 +400,20 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
   }
   const E = add([canon(L), neg(canon(R))]);
   if (!mentions(E, v)) {
-    if (isN(E) && E.q.isZero) {
+    if (isZero(cas, E)) {
       record('solve.always', 'Always true', ['check'], equation, equation, { v });
-      unsolved.push(Object.assign(Object.create(equation), { always: true }));
+      unsolved.push({ always: true });
       return;
     }
     record('solve.never', 'No solution', ['check'], equation, equation, { v });
     return;
+  }
+  // (ln 6 - ln 2 - ln 3)·x is 0, whatever x is: such a term goes before anything is divided by it
+  const kept = withoutZeros(cas, E, v);
+  if (kept) {
+    const next = eq(display(kept), ZERO_NODE);
+    record('normal', 'Work out and collect', ['tidy', 'arithmetic'], equation, next, {});
+    return solveBranch(cas, next, v, options, record, found, unsolved, depth + 1);
   }
   const withV = termsOf(E).filter((t) => mentions(t, v));
   const without = termsOf(E).filter((t) => !mentions(t, v));
@@ -207,9 +440,11 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
   }
   // the unknown to the first power in several terms, with letters or π beside it (a·x + b·x = c): collect them
   if (cs && Math.max(...cs.keys()) === 1 && [...cs.values()].every((c) => !mentions(c, v))) {
-    const a = cs.get(1);
+    let a = cs.get(1);
+    let b = neg(cs.get(0) ?? N(Q.ZERO));
+    if (isNegative(a) && isNegative(b)) [a, b] = [neg(a), neg(b)];   // x·(1 - e) = -e: x·(e - 1) = e
     const D1 = mul([a, canon(sym(v))]);
-    const F1 = neg(cs.get(0) ?? N(Q.ZERO));
+    const F1 = b;
     const collected = eq(display(D1), display(F1));
     record('solve.collect', 'Collect the terms', ['move', 'minor'], equation, collected, { v, a: display(a) });
     return isolate(cas, collected, D1, F1, v, options, record, found, unsolved, depth);
@@ -246,7 +481,7 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
   // one root (or absolute value) among polynomial terms: get it alone, then undo it
   const algebraic = withV.filter((t) => !isPolynomialIn(t, v));
   if (algebraic.length === 1 && /\b(sqrt|root|abs)\b/.test(display(algebraic[0]).s)) {
-    return isolate(cas, equation, algebraic[0], neg(add(termsOf(E).filter((t) => t !== algebraic[0]))), v, options, record, found, unsolved, depth);
+    return isolate(cas, equation, algebraic[0], neg(add([...withV.filter((t) => t !== algebraic[0]), ...without])), v, options, record, found, unsolved, depth);
   }
   // a·sin u + b·cos u = 0: divide by cos u, tan u = -b/a
   const linear = sinCosLinear(E, v);
@@ -267,19 +502,47 @@ function solveBranch(cas, equation, v, options, record, found, unsolved, depth) 
   const sub = substitution(E, v);
   if (sub) {
     const u = sub.symbol;
+    if (zero.s !== equation.s) record('solve.one-side', 'Everything on one side', ['move', 'minor'], equation, zero, { v });
     record('solve.substitute', 'Substitute', ['substitute'], zero, eq(display(sub.poly), ZERO_NODE), { u: sym(u), kernel: display(sub.kernel) });
-    const inner = [];
-    solveBranch(cas, eq(display(sub.poly), ZERO_NODE), u, options, record, inner, unsolved, depth + 1);
-    for (const value of inner) {
-      // back from u to what it stood for, as a step: the lines that follow are about the unknown again
-      const back = eq(display(sub.kernel), value);
-      record('solve.back', 'Substitute back', ['substitute'], eq(sym(u), value), back, { u: sym(u), kernel: display(sub.kernel) });
-      solveBranch(cas, back, v, options, record, found, unsolved, depth + 1);
-    }
-    return;
+    return solveKernel(cas, sub.poly, u, sub.kernel, v, options, record, found, unsolved, depth);
   }
-  return giveUp(cas, zero, v, options, record, found, unsolved);
+  return another(cas, equation, zero, E, v, options, record, found, unsolved, depth);
 }
+
+/** Is x, which hasn't the unknown in it, 0? Worked out with its letters; a constant by its sign (ln 6 - ln 2 - ln 3). */
+export function isZero(cas, x) {
+  if (isN(x)) return x.q.isZero;
+  const n = cas.simplify(display(x), { steps: false }).result;
+  if (freeSymbols(n).size) return false;
+  try { return n.s === '0' || signOf(n) === 0; } catch { return false; }
+}
+
+/** E without the terms whose coefficient is 0 though it doesn't look it (a sum of constants); null when there are none. */
+function withoutZeros(cas, E, v) {
+  const nothing = (c) => c.k === 'add' && !mentions(c, v) && isZero(cas, c);
+  const cs = coefficients(E, v);
+  if (cs) {
+    const terms = [...cs.entries()];
+    const kept = terms.filter(([, c]) => !nothing(c));
+    return kept.length < terms.length ? add(kept.map(([d, c]) => mul([c, pow(canon(sym(v)), N(Q.of(d)))]))) : null;
+  }
+  const terms = termsOf(E);
+  const kept = terms.filter((t) => !factorsOf(t).some(nothing));
+  return kept.length < terms.length ? add(kept) : null;
+}
+
+/** Another way into the equation (equations.js), when there is one; else numbers, or not solved. */
+function another(cas, equation, zero, E, v, options, record, found, unsolved, depth) {
+  record.ways = (record.ways ?? 0) + 1;
+  const way = record.ways <= MAX_WAYS ? otherWay(cas, equation, E, v) : null;
+  if (!way) return giveUp(cas, zero, v, options, record, found, unsolved);
+  for (const step of way.steps) record.raw(step);
+  if (way.poly) return solveKernel(cas, way.poly, way.u, way.kernel, v, options, record, found, unsolved, depth);
+  for (const next of way.cases ?? [way.next]) solveBranch(cas, next, v, options, record, found, unsolved, depth + 1);
+}
+
+/** A constant below 0 (no letters in it). */
+const isNegative = (x) => { const n = display(x); if (freeSymbols(n).size) return false; try { return signOf(n) < 0; } catch { return false; } };
 
 /** One term D with the unknown, = F: divide by its constant factors, then undo its outer function. */
 function isolate(cas, equation, D, F, v, options, record, found, unsolved, depth) {
@@ -330,18 +593,21 @@ function isolate(cas, equation, D, F, v, options, record, found, unsolved, depth
       return;
     }
   }
+  // a value it never takes, cos(x) = 2: nothing to undo
+  const range = settings.complex ? null : neverIs(current, v);
+  if (range) {
+    record.raw(cas.step('solve.never', 'No solution', ['check'], current, current, { f: current.args[0] }, `solve.never.${range}`));
+    return;
+  }
   // undo the outermost function with a rule
   const r = rewrite(current, cas.set.view('isolate'), { format: cas.format, maxSteps: 1, variable: v });
   if (r.steps.length) {
-    const period = notePeriod(r.steps[0], current, v, found);
-    steps(record, r.steps);
+    const period = periodUndone(r.steps[0], current, r.node, v);
+    for (const step of r.steps) record.raw(step);
     const first = found.length;
     solveBranch(cas, r.node, v, options, record, found, unsolved, depth + 1);
-    // each answer of this branch repeats as this function does (the innermost periodic function says)
-    if (period !== undefined) {
-      found.periodOf ??= new Map();
-      for (const n of found.slice(first)) if (!found.periodOf.has(n)) found.periodOf.set(n, period);
-    }
+    // each answer of this branch repeats as this function does
+    if (period !== undefined) for (const n of found.slice(first)) found.periods.set(n, [...(found.periods.get(n) ?? []), period]);
     return;
   }
   // the unknown above and below, x/(x + 1) = 2: multiply both sides by what is below
@@ -362,7 +628,23 @@ function isolate(cas, equation, D, F, v, options, record, found, unsolved, depth
     return solveBranch(cas, opened, v, options, record, found, unsolved, depth + 1);
   }
   // the unknown in a power's exponent and base, inside an unknown function …
-  return giveUp(cas, current, v, options, record, found, unsolved);
+  return another(cas, current, current, add([canon(current.args[0]), neg(canon(current.args[1]))]), v, options, record, found, unsolved, depth);
+}
+
+/** f(x) = a number outside the values f has: which kind of value it is not (a wording of solve.never), or null. */
+function neverIs({ args: [f, value] }, v) {
+  if (!isOp(f) || freeSymbols(value).size) return null;
+  const above = (n) => { try { return signOf(n); } catch { return NaN; } };
+  const size = (k) => above(op('-', [op('abs', [value]), display(N(Q.of(k)))]));
+  if (f.op === 'sin' || f.op === 'cos') return size(1) > 0 ? 'wave' : null;
+  if (f.op === 'sec' || f.op === 'csc') return size(1) < 0 ? 'outside' : null;
+  if (!(above(value) < 0)) return null;
+  if (f.op === 'abs' || f.op === 'sqrt') return 'negative';
+  if (f.op !== '^') return null;
+  const e = canon(f.args[1]);
+  // (x² = -1 goes on to x = ±√-1, which is not real: that says more; cos(x)² = -1 would go on to arccos(√-1))
+  if (isN(e)) return e.q.isInteger && e.q.sign > 0 && e.q.n % 2n === 0n && !isPolynomialIn(canon(f.args[0]), v) ? 'negative' : null;
+  return !mentions(canon(f.args[0]), v) && neverZero(canon(f)) ? 'positive' : null;
 }
 
 /** A power of a positive number (e^x, 2^(x + 1)): never 0, so it can be divided away. */
@@ -382,29 +664,39 @@ const isPolynomialIn = (x, v) => {
 
 /**
  * A rule that undid a periodic function (its tags say how often the function repeats: `period-2pi`, `period-pi`)
- * gives the answers of one period only. How often they repeat in the unknown is noted on `found.periods`: the
- * function's period over |a| when its argument is a·v + b, or null when the argument is anything else (sin(x²) = 0:
- * the answers do not repeat evenly).
+ * gives the answers of one period only. How often they repeat in the unknown: the function's period over |a| when its
+ * argument is a·v + b; null when the argument is anything else (sin(x²) = 0: the answers do not repeat evenly);
+ * undefined when there are no more (no periodic function was undone, or its argument stays within the one period:
+ * sin(cos(x)) = 0).
  */
-function notePeriod(step, equation, v, found) {
+function periodUndone(step, equation, undone, v) {
   const tag = (step.tags ?? []).find((t) => t === 'period-2pi' || t === 'period-pi');
-  if (!tag) return;
-  found.periods ??= [];
-  const inside = equation.args[0].args?.[0];
-  let period = null;
-  try {
-    const cs = inside ? coefficients(expand(canon(inside)), v) : null;
-    const a = cs && [...cs.keys()].every((d) => d === 0 || d === 1) ? cs.get(1) : null;
-    if (a && !mentions(a, v) && isN(a) && !a.q.isZero) {
-      period = display(mul([N(new Q(tag === 'period-2pi' ? 2n : 1n, 1n).div(a.q.abs())), canon(sym('pi'))]));
-    }
-  } catch { /* not a·v + b: no even period */ }
-  found.periods.push(period);
-  return period;
+  if (!tag) return undefined;
+  const turn = mul([N(Q.of(tag === 'period-2pi' ? 2 : 1)), canon(sym('pi'))]);
+  const inside = equation.args[0].args[0];
+  const a = linearCoefficient(inside, v);
+  if (a) return display(mul([turn, pow(signOf(display(a)) < 0 ? neg(a) : a, N(Q.MINUS_ONE))]));
+  // c·sin(w) + d (or cos) stays between d - |c| and d + |c|: does another repeat of the answers reach into that?
+  const terms = termsOf(canon(inside)).filter((t) => mentions(t, v));
+  const swing = terms.length === 1 && splitCoef(terms[0]);
+  const wave = swing && display(swing.rest);
+  if (!wave || !isOp(wave) || !['sin', 'cos'].includes(wave.op)) return null;
+  const c = Math.abs(swing.coef.toNumber());
+  const d = numeric(display(add(termsOf(canon(inside)).filter((t) => !mentions(t, v)))));
+  const answers = splitAnswers(undone).map((e) => numeric(e.args[1]));
+  const T = numeric(display(turn)).re;
+  if (!d || answers.some((x) => !x)) return null;
+  const others = answers.some(({ re }) => Math.ceil((d.re - c - re) / T - 1e-9) < 0 || Math.floor((d.re + c - re) / T + 1e-9) > 0);
+  return others ? null : undefined;
 }
 
-function steps(record, list) {
-  for (const s of list) record.raw(s);
+/** a when n is a·v + b with a a constant that isn't 0; else null. */
+function linearCoefficient(n, v) {
+  let cs = null;
+  try { cs = coefficients(expand(canon(n)), v); } catch { /* not a polynomial in v */ }
+  const a = cs && [...cs.keys()].every((d) => d === 0 || d === 1) ? cs.get(1) : null;
+  if (!a) return null;
+  try { return freeSymbols(display(a)).size || !signOf(display(a)) ? null : a; } catch { return null; }
 }
 
 function splitAnswers(equation) {
@@ -453,6 +745,11 @@ function solvePolynomial(cas, E, cs, v, options, record, found, unsolved, depth,
     if (roots.length) {
       const f = factorForm(E);
       const factored = eq(drawFactored(f), ZERO_NODE);
+      if (f.factors.length === 1 && display(f.factors[0].base).s === v && factored.s !== zero.s) {
+        // y·(2 - y) - 2y is only -y² when multiplied out
+        record('solve.expand', 'Multiply out', ['expand', 'minor'], zero, factored, {});
+        return solveBranch(cas, factored, v, options, record, found, unsolved, depth + 1);
+      }
       if (f.factors.length > 1 || f.factors.some((g) => !(isN(g.exp) && g.exp.q.isOne))) {
         record('solve.factor', 'Factor', ['factor'], zero, factored, {});
         const cases = f.factors.filter((g) => mentions(g.base, v)).map((g) => eq(display(g.base), ZERO_NODE));
@@ -461,6 +758,18 @@ function solvePolynomial(cas, E, cs, v, options, record, found, unsolved, depth,
         return;
       }
     }
+  }
+  // letters, and no constant term, x² + a·x = 0: x·(x + a), not √(a²) in the quadratic formula
+  if (!rational && !cs.has(0)) {
+    const lowest = Math.min(...cs.keys());
+    const rest = add([...cs.entries()].map(([d, c]) => mul([c, pow(canon(sym(v)), N(Q.of(d - lowest)))])));
+    const power = pow(canon(sym(v)), N(Q.of(lowest)));
+    const cases = [eq(sym(v), ZERO_NODE), eq(display(rest), ZERO_NODE)];
+    const factored = eq(op('*', [display(power), display(rest)]), ZERO_NODE);
+    record('solve.factor', 'Factor', ['factor'], zero, factored, {});
+    record('solve.zero-product', 'A product is zero when a factor is', ['split'], factored, op('|', cases), {});
+    for (const c of cases) solveBranch(cas, c, v, options, record, found, unsolved, depth + 1);
+    return;
   }
   // a polynomial in x^k (3x⁴ + 2x² - 1): write u for x^k, solve for u, then x^k = each u
   const k = polynomialInPower(cs);
@@ -475,7 +784,8 @@ function solvePolynomial(cas, E, cs, v, options, record, found, unsolved, depth,
       return;
     }
     const twoA = mul([N(Q.of(2)), a]);
-    const root = pow(D, N(Q.HALF));
+    // with letters, a square comes out whole: x² - (a + b)x + ab gives √((a - b)²), and ± needs no bars
+    const root = (!isN(D) && !settings.complex && rootOfLetters(D)) || pow(D, N(Q.HALF));
     const plus = display(div(add([neg(b), root]), twoA));
     const minus = display(div(add([neg(b), neg(root)]), twoA));
     const answers = plus.s === minus.s ? eq(sym(v), plus) : op('|', [eq(sym(v), plus), eq(sym(v), minus)]);
@@ -484,6 +794,34 @@ function solvePolynomial(cas, E, cs, v, options, record, found, unsolved, depth,
     found.push(plus);
     if (minus.s !== plus.s) found.push(minus);
     return;
+  }
+  // no rational root, but quadratic factors: x⁴ + 4x³ + 3x² - 2x - 1 = (x² + x - 1)(x² + 3x + 1)
+  const parts = rational && degree > 3 && degree <= 12 ? factorOverQ(rational).factors : [];
+  if (parts.length > 1) {
+    const cases = parts.map((f) => eq(display(fromCoefficients(f.p, v)), ZERO_NODE));
+    const factored = eq(drawFactored({ coef: rational[degree], factors: parts.map((f) => ({ base: fromCoefficients(f.p, v), exp: N(Q.of(f.n)) })) }), ZERO_NODE);
+    record('solve.factor', 'Factor', ['factor'], zero, factored, {});
+    record('solve.zero-product', 'A product is zero when a factor is', ['split'], factored, cases.reduce((acc, e) => op('|', [acc, e])), {});
+    for (const c of cases) solveBranch(cas, c, v, options, record, found, unsolved, depth + 1);
+    return;
+  }
+  // x⁴ - 2x³ + x - 1 = (x² - x)² - (x² - x) - 1: a quadratic in x² + p·x
+  if (rational && degree === 4) {
+    const [d, c, b, a, lead] = rational;
+    const p = a.div(lead.mul(Q.of(2)));
+    const q = b.sub(lead.mul(p).mul(p));
+    if (p.mul(q).equals(c)) {
+      const u = v === 'u' ? 'w' : 'u';
+      const kernel = fromCoefficients([Q.ZERO, p, Q.ONE], v);
+      const poly = fromCoefficients([d, q, lead], u);
+      // written with the brackets on: the normal form would take them off
+      const K = display(kernel);
+      const times = (k, x) => (k.isOne ? x : op('*', [display(N(k)), x]));
+      const plus = (sum, k, x) => (k.isZero ? sum : op(k.sign < 0 ? '-' : '+', [sum, x ? times(k.abs(), x) : display(N(k.abs()))]));
+      const grouped = plus(plus(times(lead, op('^', [K, exactNum('2')])), q, K), d);
+      record.raw(cas.step('solve.substitute', 'Substitute', ['substitute'], zero, eq(display(poly), ZERO_NODE), { u: sym(u), kernel: K, grouped }, 'solve.substitute.grouped'));
+      return solveKernel(cas, poly, u, kernel, v, options, record, found, unsolved, depth);
+    }
   }
   return giveUp(cas, zero, v, options, record, found, unsolved);
 }
@@ -498,12 +836,21 @@ function substitutePower(cas, cs, k, v, options, record, found, unsolved, depth,
   const kernel = pow(canon(sym(v)), N(Q.of(k)));
   const poly = add([...cs.entries()].map(([d, c]) => mul([c, pow(canon(sym(u)), N(Q.of(d / k)))])));
   record('solve.substitute', 'Substitute', ['substitute'], zero, eq(display(poly), ZERO_NODE), { u: sym(u), kernel: display(kernel) });
-  const inner = [];
+  solveKernel(cas, poly, u, kernel, v, options, record, found, unsolved, depth);
+}
+
+/** poly = 0 for u, then the kernel (what u stands for) = each answer, for v. */
+function solveKernel(cas, poly, u, kernel, v, options, record, found, unsolved, depth) {
+  const inner = newFound();
   solveBranch(cas, eq(display(poly), ZERO_NODE), u, options, record, inner, unsolved, depth + 1);
   for (const value of inner) {
+    // back from u to what it stood for, as a step: the lines that follow are about the unknown again
     const back = eq(display(kernel), value);
     record('solve.back', 'Substitute back', ['substitute'], eq(sym(u), value), back, { u: sym(u), kernel: display(kernel) });
+    const first = found.length;
     solveBranch(cas, back, v, options, record, found, unsolved, depth + 1);
+    // what comes from a numeric root is as close as that is, not exact
+    if (inner.numeric.has(value)) for (const n of found.slice(first)) found.numeric.set(n, null);
   }
 }
 
@@ -522,6 +869,7 @@ function substitution(E, v) {
         kernels.set(k.s, k);
       }
     } else if (['ln', 'sqrt', 'abs'].includes(n.op) && n.args[0].s === v) kernels.set(n.s, n);
+    else if (n.op === 'log' && n.args[1].s === v && !freeSymbols(n.args[0]).has(v)) kernels.set(n.s, n);
     else if (['sin', 'cos', 'tan'].includes(n.op) && freeSymbols(n.args[0]).has(v)) kernels.set(n.s, n);
   }
   const u = v === 'u' ? 'w' : 'u';
@@ -597,54 +945,107 @@ function pythagorean(E, v) {
   return { E: expand(canon(swap(node))), u, from, to };
 }
 
+/** Past this degree the roots of a polynomial are looked for like any other equation's, not counted (realRoots). */
+const MAX_COUNTED = 24;
+
+/**
+ * No exact method: numbers when they are asked for, else not solved. The real roots of a polynomial are counted, so
+ * none is missed (and none may be all there is to say); any other equation is searched, and a solution can be missed:
+ * `record.searched` says so.
+ */
 function giveUp(cas, equation, v, options, record, found, unsolved) {
-  if (options.approximate) {
-    const digits = typeof options.approximate === 'number' ? options.approximate : 15;
-    const E = canon(op('-', [equation.args[0], equation.args[1]]));
-    const cs = settings.complex ? rationalCoefficients(coefficients(E, v)) : null;
-    const roots = cs && cs.length > 2 ? complexRoots(cs.map((c) => c.toNumber()), Math.min(digits, 14)) : numericRoots(equation, v, digits);
-    for (const r of roots) found.numeric?.add(r);
-    record('solve.numeric', 'Numeric solutions', ['numeric'], equation, roots.length ? roots.map((r) => eq(sym(v), r)).reduce((acc, e) => (acc ? op('|', [acc, e]) : e)) : equation, { v, count: String(roots.length) });
-    found.push(...roots);
+  const cs = rationalCoefficients(coefficients(canon(op('-', [equation.args[0], equation.args[1]])), v));
+  const counted = cs && cs.length > 2 && !settings.complex && cs.length <= MAX_COUNTED + 1;
+  if (counted && !realRoots(cs).length) {
+    record('solve.no-zeros', 'No real solutions', ['check'], equation, equation, { v });
     return;
+  }
+  if (options.approximate) {
+    // (never fewer than 15 here, for what is worked out from them; the answer is rounded at the end)
+    const digits = Math.max(15, typeof options.approximate === 'number' ? options.approximate : 15);
+    const finer = new Map();   // a root as it is written → to more figures
+    const roots = counted ? decimalRoots(cs, Math.min(digits, MAX_ROOT_DIGITS), finer) : cs && cs.length > 2 && settings.complex ? complexRoots(cs.map((c) => c.toNumber()), Math.min(digits, 14)) : numericRoots(equation, v, digits);
+    if (roots) {
+      if (!counted && !(cs && cs.length > 2 && settings.complex)) record.searched = true;
+      for (const r of roots) found.numeric.set(r, finer.get(r) ?? null);
+      record('solve.numeric', 'Numeric solutions', ['numeric'], equation, roots.length ? roots.map((r) => eq(sym(v), r)).reduce((acc, e) => (acc ? op('|', [acc, e]) : e)) : equation, { v, count: String(roots.length) });
+      found.push(...roots);
+      // none found is not none: a root that touches 0 without crossing it, or lies past the range looked at, is missed
+      if (!roots.length) unsolved.push(equation);
+      return;
+    }
   }
   record('solve.unsolved', 'No exact method', ['unsolved'], equation, equation, { v });
   unsolved.push(equation);
 }
 
+const MAX_ROOT_DIGITS = 100;
+/** Every real root of a polynomial with exact coefficients, to `digits` figures: each is narrowed until both ends round to the same. */
+function decimalRoots(cs, digits, finer) {
+  const round = (q) => approximate(display(N(q)), { digits }).node;
+  return realRoots(cs, (lo, hi) => {
+    const width = hi.add(lo.neg()).abs();
+    if (width.mul(new Q(10n ** BigInt(digits - 1))).compare(lo.abs()) > 0) return false;   // far from the last figure still
+    return round(lo).s === round(hi).s || width.mul(new Q(10n ** BigInt(2 * digits + 20))).compare(lo.abs()) < 0;
+  }).map(([, hi]) => { const root = round(hi); finer.set(root, display(N(hi))); return root; });
+}
+
 /**
- * Real roots of L - R = 0 by scanning [-1000, 1000] for sign changes, then bisection
- * to the digits asked for. Roots that touch 0 without crossing are missed.
+ * Real roots of L - R = 0 by scanning [-400, 400] for sign changes, then narrowing each down (Ridders' method)
+ * to the digits asked for, 15 at most. Roots that touch 0 without crossing are missed. null when it is 0 along a
+ * stretch (floor(x) = 2): no list of numbers says that.
  */
 function numericRoots(equation, v, digits) {
-  const f = canon(op('-', [equation.args[0], equation.args[1]]));
-  const node = display(f);
-  const at = (x) => {
-    try { return approximate(substitute(node, v, decimal(x)), { digits: 30 }).number; } catch { return NaN; }
+  const node = display(canon(op('-', [equation.args[0], equation.args[1]])));
+  const atNode = (x) => {
+    try { return approximate(substitute(node, v, x), { digits: 17 }).number; } catch { return NaN; }
   };
-  const out = [];
+  const at = (x) => atNode(decimal(x));
+  // to `figures` figures: a double is itself off in its 16th or 17th, so near a half the sign on each side of the
+  // rounded root tells whether it, or the next one up or down, is the nearest
+  const figures = Math.min(digits, 15);
+  const rounded = (root) => {
+    const r = Number(root.toPrecision(figures));
+    const place = Number(r.toExponential(figures - 1).split('e')[1]) - figures;
+    const beside = (n) => atNode(op('+', [decimal(r), decimal(Number(`${n}e${place}`))]));   // n tenths of the last figure away
+    for (const n of [0, -10, 10]) {
+      if (Math.sign(beside(n - 5)) * Math.sign(beside(n + 5)) < 0) return decimal(Number((r + Number(`${n}e${place}`)).toPrecision(figures)));
+    }
+    return decimal(r);
+  };
   const xs = [];
   for (let k = -400; k <= 400; k++) xs.push(Math.sign(k) * (Math.abs(k) / 20) ** 2);
-  for (let i = 0; i + 1 < xs.length; i++) {
-    let a = xs[i];
-    let b = xs[i + 1];
-    let fa = at(a);
-    const fb = at(b);
-    if (Number.isNaN(fa) || Number.isNaN(fb)) continue;
-    if (fa === 0) { out.push(decimal(a)); continue; }
-    if (fa * fb > 0) continue;
-    for (let k = 0; k < 200 && b - a > Math.abs(a) * 1e-16; k++) {
-      const m = (a + b) / 2;
-      const fm = at(m);
-      if (Number.isNaN(fm)) break;
-      if (fa * fm <= 0) b = m;
-      else { a = m; fa = fm; }
+  const ys = xs.map(at);
+  if (ys.some((y, i) => y === 0 && ys[i + 1] === 0)) return null;
+  const out = [];
+  for (let i = 0; i < xs.length; i++) {
+    if (ys[i] === 0) out.push(decimal(xs[i]));
+    else if (ys[i] * ys[i + 1] < 0) {
+      const root = narrow(at, xs[i], xs[i + 1], ys[i], ys[i + 1]);
+      // poles change sign too, and jumps: keep only points where the function is small
+      if (Math.abs(at(root)) < 1e-6) out.push(rounded(root));
     }
-    const root = (a + b) / 2;
-    // poles change sign too: keep only points where the function is small
-    if (Math.abs(at(root)) < 1e-6) out.push(decimal(Number(root.toPrecision(Math.min(digits, 15)))));
   }
   return out;
+}
+
+/** The root of f between a and b, where f has the values fa and fb of opposite signs (Ridders' method). */
+function narrow(f, a, b, fa, fb) {
+  for (let k = 0; k < 200 && b - a > Math.abs(a) * 1e-16; k++) {
+    const m = (a + b) / 2;
+    if (m <= a || m >= b) break;
+    const fm = f(m);
+    if (Number.isNaN(fm)) break;
+    if (fm === 0) return m;
+    // a line through the values, bent by an exponential: at worst it halves the interval
+    const x = m + ((m - a) * Math.sign(fa) * fm) / Math.sqrt(fm * fm - fa * fb);
+    for (const [t, ft] of [[m, fm], [x, x > a && x < b && x !== m ? f(x) : NaN]]) {
+      if (ft === 0) return t;
+      if (Number.isNaN(ft) || t <= a || t >= b) continue;
+      if (Math.sign(ft) === Math.sign(fa)) { a = t; fa = ft; } else { b = t; fb = ft; }
+    }
+  }
+  return (a + b) / 2;
 }
 
 /**
@@ -683,28 +1084,33 @@ function complexRoots(cs, digits) {
   return z.map(([re, im]) => [round(re), round(im)])
     .sort((p, q) => (p[1] !== 0) - (q[1] !== 0) || p[0] - q[0] || p[1] - q[1])
     .map(([re, im]) => {
-      const reNode = decimalSigned(re);
+      const reNode = decimal(re);
       if (im === 0) return reNode;
-      const imNode = op('*', [decimalSigned(Math.abs(im)), sym('i')]);
+      const imNode = op('*', [decimal(Math.abs(im)), sym('i')]);
       return re === 0 ? (im < 0 ? op('neg', [imNode]) : imNode) : op(im < 0 ? '-' : '+', [reNode, imNode]);
     });
 }
 
-const decimalSigned = (x) => exactNum(String(x).includes('e') ? x.toFixed(20) : String(x));
-
-/** A double in [-1000, 1000] as an exact decimal leaf. */
-const decimal = (x) => exactNum(Number.isInteger(x) ? String(x) : x.toFixed(17));
+/** A double as a decimal leaf, with the digits it is written with and no exponent: 1e-7 is 0.0000001. */
+function decimal(x) {
+  const [digits, exponent] = String(x).split('e');
+  if (!exponent || exponent > 0) return exactNum(exponent ? BigInt(x).toString() : digits);
+  const [, sign, whole, rest = ''] = /^(-?)(\d+)\.?(\d*)$/.exec(digits);
+  return exactNum(`${sign}0.${'0'.repeat(-exponent - 1)}${whole}${rest}`);
+}
 
 // ---- linear systems ---------------------------------------------------------------------
 
 /**
  * Linear equations in several unknowns, by elimination with exact fractions.
- * Coefficients of the unknowns must be numbers; the right sides may be anything.
+ * Coefficients of the unknowns must be numbers; the right sides may be anything. `shape`: what an unknown stands for
+ * in the steps (x² for x, when the system is linear in x²: systems.js); `before`: how many equations stand before
+ * these on the line, for "the second equation".
  * @returns {{ solution: Map<string, node> | null, steps, status: 'one'|'none'|'many' }}
  */
-const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+export const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 
-export function solveLinearSystem(cas, equations, vars) {
+export function solveLinearSystem(cas, equations, vars, shape = (v) => canon(sym(v)), before = 0) {
   const steps = [];
   const rows = equations.map((e) => {
     const E = isEquation(e) ? add([canon(e.args[0]), neg(canon(e.args[1]))]) : canon(e);
@@ -720,10 +1126,10 @@ export function solveLinearSystem(cas, equations, vars) {
     for (const v of vars) if (mentions(constant, v)) throw new CasError(`not linear in ${v}`);
     return { coeffs, rhs: neg(constant) };
   });
-  const system = () => rows.map((r) => eq(display(add(r.coeffs.map((c, i) => mul([N(c), canon(sym(vars[i]))])))), display(r.rhs))).reduce((acc, e) => (acc ? op('&', [acc, e]) : e), null);
+  const system = () => rows.map((r) => eq(display(add(r.coeffs.map((c, i) => mul([N(c), shape(vars[i])])))), display(r.rhs))).reduce((acc, e) => (acc ? op('&', [acc, e]) : e), null);
   // one step for each thing done to an equation, so every line of the working can be shown:
   // equations change places, one is divided by a number, a multiple of one is taken from another
-  const nth = (i) => ORDINALS[i] ?? `${i + 1}th`;
+  const nth = (i) => ORDINALS[i + before] ?? `${i + before + 1}th`;
   const record = (id, name, before, values) => {
     const after = system();
     if (after.s !== before.s) steps.push(cas.step(id, name, ['eliminate'], before, after, values));
@@ -733,7 +1139,7 @@ export function solveLinearSystem(cas, equations, vars) {
   for (let col = 0; col < vars.length && pivotRow < rows.length; col++) {
     const p = rows.findIndex((r, i) => i >= pivotRow && !r.coeffs[col].isZero);
     if (p < 0) continue;
-    const v = sym(vars[col]);
+    const v = display(shape(vars[col]));
     if (p !== pivotRow) {
       const before = system();
       [rows[pivotRow], rows[p]] = [rows[p], rows[pivotRow]];
@@ -763,7 +1169,7 @@ export function solveLinearSystem(cas, equations, vars) {
     pivotRow++;
   }
   for (const r of rows.slice(pivotRow)) {
-    if (!(isN(r.rhs) && r.rhs.q.isZero)) return { solution: null, steps, status: 'none' };
+    if (!isZero(cas, r.rhs)) return { solution: null, steps, status: 'none' };
   }
   if (pivots.length < vars.length) return { solution: null, steps, status: 'many' };
   const solution = new Map();
@@ -771,34 +1177,160 @@ export function solveLinearSystem(cas, equations, vars) {
   return { solution, steps, status: 'one' };
 }
 
-export { keyOf };
-
 // ---- inequalities ------------------------------------------------------------------------
-
-/** A double as a decimal with no exponent (the number reader takes none): 5e-8 → '0.00000005000000000000000', 1e43 → digits. */
-function plainDecimal(t) {
-  if (Math.abs(t) >= 1e21) return BigInt(Math.round(t)).toString();
-  return t.toFixed(Math.min(100, Math.max(0, 17 - Math.floor(Math.log10(Math.abs(t) || 1)))));
-}
 
 const ONE = () => exactNum('1');
 
-const RELATIONS = { '<': (d) => d < 0, '>': (d) => d > 0, '≤': (d) => d <= 0, '≥': (d) => d >= 0 };
-const TRIG = new Set(['sin', 'cos', 'tan', 'csc', 'sec', 'cot']);
+const RELATIONS = { '<': (d) => d < 0, '>': (d) => d > 0, '≤': (d) => d <= 0, '≥': (d) => d >= 0, '=': (d) => d === 0 };
 
 /**
- * An inequality (or a chain, -1 < 2x + 1 < 5) in one unknown, by a sign chart: the points where a side minus the other
- * is 0 (the equation solver finds them), has no value (a denominator is 0) or starts to have one (a root's or a log's
- * argument is 0) cut the line into intervals; one number tested in each interval, and each point itself, says where
- * it holds. Trigonometric inequalities hold on infinitely many intervals: not done here (unsolved).
+ * What must not be 0, or is 0 where a function starts to have a value, as expressions in v: a denominator, a root's
+ * or a log's argument, cos u for tan u … `corners`: |u| too, where it turns.
+ */
+function restrictions(expr, v, { corners = false } = {}) {
+  const out = new Map();
+  const zero = (...ns) => { for (const n of ns) if (freeSymbols(n).has(v)) out.set(n.s, n); };
+  for (const { node: n } of walk(expr, 'pre')) {
+    if (!isOp(n) || !freeSymbols(n).has(v)) continue;
+    const [a, b] = n.args;
+    if (n.op === '/') zero(b);
+    if (n.op === 'sqrt' || n.op === 'ln' || (corners && n.op === 'abs')) zero(a);
+    if (n.op === 'root') zero(b);
+    if (n.op === 'log') zero(b, a, op('-', [a, ONE()]));   // a varying base: 0 and 1 too
+    // where the function starts to have a value: arcsin, arccos, arctanh on [-1, 1], arcsec and arccsc outside it, arccosh from 1
+    if (['arcsin', 'arccos', 'arctanh', 'arcsec', 'arccsc'].includes(n.op)) zero(op('-', [a, ONE()]), op('+', [a, ONE()]));
+    if (n.op === 'arccosh') zero(op('-', [a, ONE()]));
+    if (POLES[n.op]) zero(op(POLES[n.op], [a]));
+    if (n.op === '^') {
+      // a power below 0 has a denominator; a fractional one (x^(1/2)), or one that varies, is real from where its base is 0
+      const power = canon(b);
+      if (!isN(power) || power.q.sign < 0 || !power.q.isInteger) zero(a);
+    }
+  }
+  return [...out.values()];
+}
+
+/**
+ * The line (or an interval of it) cut where conditions can change: { l, r, op } each, l op r. The points where l - r is
+ * 0 (the equation solver finds them; not for op '=', which is for equations that hold along whole stretches), has no
+ * value or starts to have one cut it; a number tested in each interval between them, and each point itself, says
+ * where all the conditions hold.
+ * @returns {{ pieces: {lo, hi, loClosed, hiClosed}[], points: node[], gaps: node[] }} pieces as exact nodes (null: −∞
+ *   or ∞); points: where it was cut; gaps: the single points left out of the pieces. null when it can't be charted.
+ */
+function chart(cas, conditions, v, { interval = null, defined = [], also = [] } = {}) {
+  // `quiet`: a cut is listed only when something changes there: one that only the way it was written brings in (√(x²)
+  // for |x|), a pole of tan u, the end of a stretch where l = r
+  const cuts = new Map();
+  const cut = (n, quiet) => { if (!cuts.has(n.s)) cuts.set(n.s, { expr: n, quiet }); };
+  const isPole = (n) => isOp(n) && (n.op === 'sin' || n.op === 'cos');
+  for (const { l, r, op: rel } of conditions) {
+    if (rel === '=') continue;
+    const h = normal(op('-', [l, r]));
+    cut(h, false);
+    for (const n of restrictions(h, v)) cut(n, isPole(n));
+  }
+  for (const d of defined) for (const n of restrictions(d, v)) cut(n, isPole(n));
+  for (const { l, r, op: rel } of conditions) for (const side of [l, r]) for (const n of restrictions(side, v, { corners: rel === '=' })) cut(n, true);
+  const points = new Map();
+  const mark = (node, quiet) => {
+    const at = numeric(node);
+    if (!at || at.im) return;   // complex: not on the line
+    if (!points.has(node.s) || !quiet) points.set(node.s, { node, x: at.re, quiet });
+  };
+  for (const n of also) mark(n, false);
+  for (const { expr, quiet } of cuts.values()) {
+    const solved = solveEquation(cas, eq(expr, ZERO_NODE), v, { steps: false, ...(interval ? { interval } : {}) });
+    if (solved.unsolved.length || solved.periodic) return null;
+    for (const n of solved.solutions) mark(n, quiet);
+    for (const p of solved.pieces ?? []) for (const n of [p.lo, p.hi]) if (n) mark(n, true);
+    for (const n of solved.except ?? []) mark(n, true);
+  }
+  let sorted = [...points.values()].sort((a, b) => compare(a.node, b.node) || a.quiet - b.quiet).filter((p, i, all) => i === 0 || compare(all[i - 1].node, p.node) !== 0);
+  if (interval) sorted = sorted.filter((p) => compare(interval[0], p.node) < 0 && compare(p.node, interval[1]) < 0);
+
+  // do they all hold there? false where a side has no real value
+  const holds = (n) => [...defined.map((d) => ({ of: d, test: (d2) => !Number.isNaN(d2) })), ...conditions.map((c) => ({ of: op('-', [c.l, c.r]), test: RELATIONS[c.op] }))].every(({ of, test }) => {
+    try { return test(signOf(substitute(of, v, n))); } catch (error) {
+      if (error instanceof TooLarge) throw error;
+      return false;
+    }
+  });
+  const at = (x) => exactNum(plainDecimal(x));
+  // a number between two points (null: none on that side); others when it is too large to work out there
+  const between = (a, b) => {
+    if (!a && !b) return [at(0), at(1), at(-1)];
+    if (!a || !b) { const [p, out] = a ? [a, 1] : [b, -1]; return [1, 0.1, 0.001].map((k) => at(p.x + out * k * Math.max(1, Math.abs(p.x)))); }
+    if (b.x - a.x > 1e-6 * Math.max(1, Math.abs(a.x))) return [0.5, 0.1, 0.9].map((k) => at(a.x + k * (b.x - a.x)));
+    return [op('/', [op('+', [a.node, b.node]), exactNum('2')])];
+  };
+  const holdsBetween = (a, b) => {
+    const tests = between(a, b);
+    for (const [i, n] of tests.entries()) {
+      try { return holds(n); } catch (error) { if (i === tests.length - 1) throw error; }
+    }
+    return false;
+  };
+  // the line as cells: an interval, a point, an interval … (an interval's ends are points too)
+  const ends = interval?.map((node) => ({ node, x: numeric(node).re }));
+  const stops = ends ? [ends[0], ...sorted, ...(compare(...interval) ? [ends[1]] : [])] : [null, ...sorted, null];
+  const cells = [];
+  try {
+    stops.forEach((p, i) => {
+      if (p) cells.push({ lo: p.node, hi: p.node, point: true, quiet: p.quiet, holds: holds(p.node) });
+      if (i < stops.length - 1) cells.push({ lo: p?.node ?? null, hi: stops[i + 1]?.node ?? null, point: false, holds: holdsBetween(p, stops[i + 1]) });
+    });
+  } catch (error) {
+    if (error instanceof TooLarge) return null;
+    throw error;
+  }
+  const pieces = [];
+  cells.forEach((c, i) => {
+    if (!c.holds) return;
+    if (i && cells[i - 1].holds) Object.assign(pieces[pieces.length - 1], { hi: c.hi, hiClosed: c.point });
+    else pieces.push({ lo: c.lo, hi: c.hi, loClosed: c.point, hiClosed: c.point });
+  });
+  const same = (i) => cells[i - 1]?.holds === cells[i].holds && cells[i + 1]?.holds === cells[i].holds;
+  return {
+    pieces,
+    points: cells.filter((c, i) => c.point && !(c.quiet && same(i)) && !(ends && ends.some((e) => e.node === c.lo))).map((c) => c.lo),
+    gaps: cells.filter((c, i) => c.point && !c.holds && (cells[i - 1] ?? cells[i + 1])?.holds && (cells[i + 1] ?? cells[i - 1])?.holds).map((c) => c.lo),
+  };
+}
+
+/**
+ * Where an equation that came down to "always true" holds itself: |x| = x from 0 up. { except } when that is
+ * everywhere (but for single points where a side has no value), { pieces, points } when it isn't, null when that
+ * can't be charted. `found`: answers other branches gave.
+ */
+function whereAlways(cas, original, v, found, interval) {
+  const [l, r] = original.args;
+  const partial = walk(original, 'pre').some(({ node: n }) => isOp(n) && freeSymbols(n).has(v)
+    && !['+', '-', '*', 'neg', '=', 'sin', 'cos', 'arctan', 'arccot', 'sinh', 'cosh', 'tanh', 'arcsinh', 'sum', 'mean', 'prod'].includes(n.op)
+    && !(n.op === '^' && isN(canon(n.args[1])) && canon(n.args[1]).q.isInteger && canon(n.args[1]).q.sign > 0));
+  if (!partial) return { except: [] };
+  if ([...freeSymbols(original)].some((name) => name !== v)) return null;
+  if (settings.complex) {
+    // no chart of the plane: it is always true when it is at numbers all round it
+    const samples = [[2, 0], [-3, 0], [0.5, 3], [-2, 0.3], [-0.3, -2], [5, -1]].map(([re, im]) => op('+', [exactNum(String(re)), op('*', [exactNum(String(im)), sym('i')])]));
+    return samples.every((n) => { const why = check(cas, original, v, n); return why === null || (why !== UNSURE && /no value/.test(why)); }) ? { except: [] } : null;
+  }
+  const c = chart(cas, [{ l, r, op: '=' }], v, { interval: interval?.map((x) => normal(cas.node(x))), also: found });
+  if (!c) return null;
+  const whole = (lo, hi) => (interval ? compare(lo, normal(cas.node(interval[0]))) === 0 && compare(hi, normal(cas.node(interval[1]))) === 0 : !lo && !hi);
+  if (c.pieces.length && whole(c.pieces[0].lo, c.pieces[c.pieces.length - 1].hi) && c.pieces.length === c.gaps.length + 1) return { except: c.gaps };
+  return { pieces: c.pieces, points: c.points };
+}
+
+/**
+ * An inequality (or a chain, -1 < 2x + 1 < 5) in one unknown, by a sign chart (`chart`). Trigonometric inequalities
+ * hold on infinitely many intervals: only on an interval (else unsolved).
  * `options.defined` (an expression): it holds only where that has a real value too — the sign
  * of a derivative counts only where the function is (1/x > 0 with { defined: ln x } has nothing left of 0 to lose,
  * but -1/x² < 0 does: only x > 0 is left).
  * @returns {{ pieces: {lo, hi, loClosed, hiClosed}[] | null, steps }} pieces as exact nodes (null: −∞ or ∞)
  */
 export function solveInequality(cas, input, v, options = {}) {
-  const steps = [];
-  const conditions = [];
   // a < E < b is a < E and E < b; a chain of any length, each link
   const links = [];
   let first = input;
@@ -807,138 +1339,25 @@ export function solveInequality(cas, input, v, options = {}) {
     first = first.args[0];
   }
   const terms = [first.args[0], first.args[1], ...links.map((l) => l.right)];
-  const ops = [first.op, ...links.map((l) => l.op)];
-  ops.forEach((rel, i) => conditions.push({ h: normal(op('-', [terms[i], terms[i + 1]])), op: rel }));
-  const others = new Set(conditions.flatMap((c) => [...freeSymbols(c.h)]));
+  const conditions = [first.op, ...links.map((l) => l.op)].map((rel, i) => ({ l: terms[i], r: terms[i + 1], op: rel }));
+  const others = new Set(conditions.flatMap((c) => [...freeSymbols(normal(op('-', [c.l, c.r])))]));
   others.delete(v);
   if (others.size) throw new CasError(`an inequality in ${v} with other unknowns (${[...others].join(', ')}) can't be charted`);
+  const interval = options.interval ? options.interval.map((x) => normal(cas.node(x))) : null;
+  if (interval) {
+    const [lo, hi] = interval.map(numeric);
+    if (!lo || !hi || lo.im || hi.im || lo.re > hi.re) throw new CasError('the interval is two numbers, lo then hi');
+  }
   // on the whole line a trigonometric inequality holds on infinitely many intervals: only on an interval
-  const bounded = options.interval ? options.interval.map((x) => normal(cas.node(x))) : null;
-  if (!bounded && conditions.some((c) => walk(c.h, 'pre').some(({ node }) => isOp(node) && TRIG.has(node.op) && freeSymbols(node).has(v)))) {
-    return { pieces: null, steps, unsolved: true };
-  }
+  const swings = (n) => walk(normal(n), 'pre').some(({ node }) => isOp(node) && TRIG.has(node.op) && freeSymbols(node).has(v));
+  if (!interval && conditions.some((c) => swings(op('-', [c.l, c.r])))) return { pieces: null, steps: [], unsolved: true };
   const defined = options.defined === undefined || options.defined === null ? [] : [cas.node(options.defined)];
-  // the critical points
-  const where = [];
-  for (const h of [...conditions.map((c) => c.h), ...defined]) {
-    if (!defined.includes(h)) where.push(h);
-    for (const { node: n } of walk(h, 'pre')) {
-      if (!isOp(n) || !freeSymbols(n).has(v)) continue;
-      if (n.op === '/') where.push(n.args[1]);
-      if (n.op === 'sqrt' || n.op === 'ln') where.push(n.args[0]);
-      if (n.op === 'root') where.push(n.args[1]);
-      if (n.op === 'log') where.push(n.args[1], n.args[0], op('-', [n.args[0], ONE()]));   // a varying base: 0 and 1 too
-      // where the function starts to have a value: arcsin, arccos, arctanh on [-1, 1], arcsec and arccsc outside it, arccosh from 1
-      if (['arcsin', 'arccos', 'arctanh', 'arcsec', 'arccsc'].includes(n.op)) where.push(op('-', [n.args[0], ONE()]), op('+', [n.args[0], ONE()]));
-      if (n.op === 'arccosh') where.push(op('-', [n.args[0], ONE()]));
-      if (n.op === '^' && isN(canon(n.args[1])) && canon(n.args[1]).q.sign < 0) where.push(n.args[0]);
-      // a fractional power (x^(1/2)): real from where its base is 0
-      if (n.op === '^' && isN(canon(n.args[1])) && !canon(n.args[1]).q.isInteger) where.push(n.args[0]);
-    }
-  }
-  const points = new Map();
-  for (const expr of where) {
-    const solved = solveEquation(cas, eq(expr, ZERO_NODE), v, { steps: false, ...(bounded ? { interval: bounded } : {}) });
-    if (solved.unsolved.length && !solved.always) return { pieces: null, steps, unsolved: true };
-    if (solved.always) continue;
-    for (const s of solved.solutions) {
-      const at = numeric(s);
-      if (!at || Math.abs(at.im) > 1e-12) continue;   // complex: not on the line
-      points.set(s.s, { node: s, x: at.re });
-    }
-  }
-  let sorted = [...points.values()].sort((a, b) => a.x - b.x).filter((p, i, all) => i === 0 || Math.abs(p.x - all[i - 1].x) > 1e-12);
-  let ends = null;
-  if (bounded) {
-    const [lo, hi] = bounded.map((n) => ({ node: n, x: numeric(n)?.re }));
-    if (!Number.isFinite(lo.x) || !Number.isFinite(hi.x) || lo.x > hi.x) throw new CasError('the interval is two numbers, lo then hi');
-    ends = { lo, hi };
-    sorted = sorted.filter((p) => p.x > lo.x + 1e-12 && p.x < hi.x - 1e-12);
-  }
-  // is `defined` a real number there?
-  const real = (put, digits) => defined.every((d) => {
-    try {
-      const x = approximate(put(d), { digits });
-      return Number.isFinite(x.re) && Math.abs(x.im) <= 1e-12;
-    } catch { return false; }
-  });
-  // does it hold at t (a number)? false where a side has no value
-  const holds = (t) => real((d) => substitute(d, v, exactNum(plainDecimal(t))), 20) && conditions.every(({ h, op: rel }) => {
-    try {
-      const d = approximate(substitute(h, v, exactNum(plainDecimal(t))), { digits: 20 });
-      if (!Number.isFinite(d.re) || Math.abs(d.im) > 1e-12) return false;
-      // strictly between the points, so not 0 unless it is 0 all along (|x| − x for x > 0): only rounding is snapped
-      return RELATIONS[rel](Math.abs(d.re) < 1e-30 ? 0 : d.re);
-    } catch {
-      return false;
-    }
-  });
-  const holdsAt = (p) => real((d) => normal(substitute(d, v, p.node)), 30) && conditions.every(({ h, op: rel }) => {
-    try {
-      const d = approximate(normal(substitute(h, v, p.node)), { digits: 30 });
-      if (!Number.isFinite(d.re) || Math.abs(d.im) > 1e-12) return false;
-      return RELATIONS[rel](Math.abs(d.re) < 1e-15 ? 0 : d.re);
-    } catch {
-      return false;
-    }
-  });
-  // test points: one in each interval
-  if (ends) return boundedChart(cas, input, v, steps, sorted, ends, holds, holdsAt);
-  const xs = sorted.map((p) => p.x);
-  const inside = [];
-  if (!xs.length) inside.push(0);
-  else {
-    inside.push(xs[0] - Math.max(1, Math.abs(xs[0])));
-    for (let i = 0; i + 1 < xs.length; i++) inside.push((xs[i] + xs[i + 1]) / 2);
-    inside.push(xs[xs.length - 1] + Math.max(1, Math.abs(xs[xs.length - 1])));
-  }
-  const intervalHolds = inside.map(holds);
-  const pointHolds = sorted.map(holdsAt);
-  // join: interval 0, point 0, interval 1, point 1, … into pieces
-  const pieces = [];
-  let open = null;
-  const close = (hi, hiClosed) => { pieces.push({ ...open, hi, hiClosed }); open = null; };
-  for (let i = 0; i <= sorted.length; i++) {
-    const lo = i === 0 ? null : sorted[i - 1].node;
-    if (intervalHolds[i]) open ??= { lo, loClosed: false };
-    else if (open) close(lo, i > 0 && pointHolds[i - 1]);
-    if (i === sorted.length) break;
-    const p = sorted[i];
-    if (pointHolds[i]) {
-      if (open) continue;                     // the interval goes on through the point
-      if (intervalHolds[i + 1]) open = { lo: p.node, loClosed: true };
-      else pieces.push({ lo: p.node, hi: p.node, loClosed: true, hiClosed: true });   // a point alone
-    } else if (open) close(p.node, false);
-  }
-  if (open) close(null, false);
-  const chart = sorted.length ? sorted.map((p) => cas.format(p.node)).join(', ') : 'none';
-  steps.push(cas.step('solve.sign-chart', 'A sign chart', ['inequality'], input, input, { points: sym(chart), v }));
-  return { pieces, steps };
-}
-
-/**
- * The sign chart on [lo, hi]: the ends are points too (where it holds there they are in), and nothing outside counts.
- */
-function boundedChart(cas, input, v, steps, sorted, { lo, hi }, holds, holdsAt) {
-  const points = [lo, ...sorted, hi];
-  const pointHolds = points.map(holdsAt);
-  const intervalHolds = points.slice(1).map((p, i) => holds((points[i].x + p.x) / 2));
-  const pieces = [];
-  let open = null;
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i];
-    // the point itself
-    if (pointHolds[i] && !open) open = { lo: p.node, loClosed: true };
-    else if (!pointHolds[i] && open) { pieces.push({ ...open, hi: p.node, hiClosed: false }); open = null; }
-    if (i === points.length - 1) break;
-    // the interval after it
-    if (intervalHolds[i]) open ??= { lo: p.node, loClosed: false };
-    else if (open) { pieces.push({ ...open, hi: p.node, hiClosed: pointHolds[i] }); open = null; }
-  }
-  if (open) pieces.push({ ...open, hi: hi.node, hiClosed: pointHolds[points.length - 1] });
-  // a piece that is one point and was closed off at it: lo = hi
-  for (const piece of pieces) if (piece.lo.s === piece.hi.s) { piece.loClosed = true; piece.hiClosed = true; }
-  const chart = sorted.length ? sorted.map((p) => cas.format(p.node)).join(', ') : 'none';
-  steps.push(cas.step('solve.sign-chart', 'A sign chart', ['inequality'], input, input, { points: sym(chart), v }));
-  return { pieces, steps, interval: [lo.node, hi.node] };
+  const c = chart(cas, conditions, v, { interval, defined });
+  if (!c) return { pieces: null, steps: [], unsolved: true };
+  const listed = c.points.length ? c.points.map((n) => cas.format(n)).join(', ') : 'none';
+  return {
+    pieces: c.pieces,
+    steps: [cas.step('solve.sign-chart', 'A sign chart', ['inequality'], input, input, { points: sym(listed), v })],
+    ...(interval ? { interval } : {}),
+  };
 }

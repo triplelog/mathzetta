@@ -1,7 +1,7 @@
 # MathZetta CAS
 
 Exact computer algebra with steps you can read: simplify, expand, factor, cancel, differentiate
-(implicitly too: dy/dx from an equation), integrate (improper integrals too), solve equations and inequalities, take limits (one-sided too),
+(implicitly too: dy/dx from an equation), integrate (improper integrals too), solve equations, inequalities and systems, take limits (one-sided too),
 approximate to any number of digits, and complex numbers if you ask for them. What
 it knows about functions is YAML rules you can read, change, add to or replace; the engine under it
 applies any rules you give it.
@@ -273,8 +273,11 @@ src/types.d.ts     the TypeScript declarations
 src/cas/           the CAS: form.js (the normal form: exact fractions, like terms, roots),
                    rules.js (loading rule files, the rewrite driver), steps.js (which steps
                    to show), inplace.js (steps that read in order), poly.js (expand, factor,
-                   cancel), solve.js, integrate.js, limit.js, trig.js, approx.js, rational.js,
-                   text.js, default-rules.js (rules/ bundled; npm run build:rules)
+                   cancel), multi.js (factoring in several letters), shapes.js and trig.js (what
+                   simplify chooses from), solve.js, equations.js, systems.js, integrate.js,
+                   methods.js, limit.js, growth.js, series.js, kernels.js (what these share),
+                   approx.js, rational.js, text.js, default-rules.js (rules/ bundled; npm run
+                   build:rules)
 rules/             arithmetic.yaml and calculus.yaml (the engine's two modes);
                    cas/*.yaml (what the CAS knows about functions), cas/complex/ (complex: true)
 docs/cas.md        the CAS guide

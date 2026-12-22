@@ -96,6 +96,40 @@ export function keysAt(node, maxDepth) {
   return out;
 }
 
+/** The keys of a pattern and of every part of it. */
+export function partKeys(node, out = new Set()) {
+  out.add(shapeKey(node));
+  if (node.type === OP) node.args.forEach((a) => partKeys(a, out));
+  return out;
+}
+
+const usefulCache = new WeakMap();   // shapes → node → its useful collapsings
+
+/**
+ * The collapsings whose key is in `shapes`, the partKeys of a ruleset's patterns: the same as keysAt filtered by it, in the
+ * same order, without making the rest (a sum of 20 terms has thousands of collapsings, and a handful that rules know).
+ */
+export function usefulKeysAt(node, shapes) {
+  let cached = usefulCache.get(shapes);
+  if (!cached) usefulCache.set(shapes, (cached = new WeakMap()));
+  const collapse = (n) => {
+    const hit = cached.get(n);
+    if (hit) return hit;
+    const out = [{ key: SLOT, slots: [n] }];
+    if (n.type === OP) {
+      let rows = [{ keys: [], slots: [] }];
+      for (const a of n.args) rows = rows.flatMap((row) => collapse(a).map((c) => ({ keys: [...row.keys, c.key], slots: [...row.slots, ...c.slots] })));
+      for (const { keys, slots } of rows) {
+        const key = opKey(n, keys);
+        if (shapes.has(key)) out.push({ key, slots });
+      }
+    }
+    cached.set(n, out);
+    return out;
+  };
+  return collapse(node).slice(1);
+}
+
 /** The full-depth skeleton of a tree — what a rule pattern is indexed under. */
 export function shapeKey(node) {
   if (node.type !== OP) return SLOT;

@@ -5,7 +5,7 @@
 // matched exactly.
 
 import { walk, isNum } from './expr.js';
-import { keysAt } from './keys.js';
+import { usefulKeysAt } from './keys.js';
 
 /** Bind a key's `_` positions to a binding's slot spec, or null on conflict. */
 function bind(binding, slots) {
@@ -58,7 +58,7 @@ export function rank(a, b) {
 export function matchNode(node, ruleset) {
   const out = [];
   if (ruleset.maxDepth === 0) return out;
-  for (const { key, slots } of keysAt(node, ruleset.maxDepth)) {
+  for (const { key, slots } of usefulKeysAt(node, ruleset.shapes)) {
     const candidates = ruleset.candidates(key);
     if (!candidates) continue;
     for (const binding of candidates) {

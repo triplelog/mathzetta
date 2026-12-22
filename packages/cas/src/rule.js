@@ -19,7 +19,7 @@
 
 import { parse, op, num, sym, isOp, isNum, depth as exprDepth, ExprError } from './expr.js';
 import { getOperator, isOperator } from './ops.js';
-import { shapeKey, shapeLeaves } from './keys.js';
+import { partKeys, shapeKey, shapeLeaves } from './keys.js';
 import { normalizeCheck, getPredicate, getRelation } from './predicates.js';
 
 export const MAX_VARIANTS = 64;
@@ -183,7 +183,7 @@ export function compileRule(spec) {
     const sig = key + '\0' + slots.map((s) => (s.name ?? (s.literal !== undefined ? `#${s.literal}` : `=${s.token}`))).join(',');
     if (seen.has(sig)) continue;
     seen.add(sig);
-    bindings.push({ key, slots });
+    bindings.push({ key, slots, parts: partKeys(tree) });
   }
 
   const rule = {

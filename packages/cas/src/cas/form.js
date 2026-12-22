@@ -23,6 +23,9 @@ const MAX_COMPLEX_POWER = 60n;
 
 /** Symbols that are numbers: they never count as unknowns. */
 export const CONSTANTS = new Set(['pi', 'e', 'π']);
+export const TRIG = new Set(['sin', 'cos', 'tan', 'sec', 'csc', 'cot']);
+/** tan u, sec u … have no value where this function of u is 0. */
+export const POLES = { tan: 'cos', sec: 'cos', csc: 'sin', cot: 'sin' };
 
 /**
  * Complex mode (createCAS({ complex: true })): the symbol i is the imaginary unit.
@@ -184,13 +187,20 @@ function numPow(q, e) {
   const whole = r.floor();
   const frac = r.sub(whole);
   // 2^(99999999/100000000): n^a would be enormous (and its s-th root no simpler): leave it as written
-  if (BigInt(bitLength(q.n)) * frac.n > BigInt(MAX_BITS) || frac.d > 1000n) return { coef: Q.ONE, fs: [{ b: N(q), e }] };
+  if (BigInt(bitLength(q.n)) * frac.n > BigInt(MAX_BITS) || frac.d > 1000n) {
+    // past the first power its whole part still comes out, as in 2^(7/6) = 2·2^(1/6): 2^(1.0001) = 2·2^(1/10000)
+    if (whole.sign > 0 && BigInt(bitLength(q.n)) * whole.n <= BigInt(MAX_BITS)) return { coef: q.pow(whole.n), fs: [{ b: N(q), e: N(frac) }] };
+    return { coef: Q.ONE, fs: [{ b: N(q), e }] };
+  }
   let coef = whole.isZero ? Q.ONE : q.pow(whole.n);
   const { outside, inside } = extractPower(q.n ** frac.n, Number(frac.d));
   coef = coef.mul(new Q(outside));
   const fs = inside > 1n ? [{ b: N(new Q(inside)), e: N(new Q(1n, frac.d)) }] : [];
   return { coef, fs };
 }
+
+/** Is q^e something numPow leaves as it is: (-4)^(3/2), which has no real value, or a power too large to work out? */
+const staysWritten = (q, e) => numPow(q, e).fs.some((f) => isN(f.b) && f.b.q.equals(q) && f.e.q.equals(e.q));
 
 export function mul(items) {
   let c = Q.ONE;
@@ -277,7 +287,7 @@ export function mul(items) {
     }
   }
   // A number's powers merged past 1 (√2 · 2^(2/3) = 2^(7/6)) are worked out once more.
-  if (list.some((f) => f.b.k === 'num' && isN(f.e) && f.e.q.compare(Q.ONE) >= 0)) {
+  if (list.some((f) => f.b.k === 'num' && isN(f.e) && f.e.q.compare(Q.ONE) >= 0 && !staysWritten(f.b.q, f.e))) {
     return mul([N(c), ...list.map((f) => (f.b.k === 'num' ? pow(f.b, f.e) : { k: 'mul', c: Q.ONE, fs: [f] }))]);
   }
   if (!list.length) return N(c);
